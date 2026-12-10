@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# worker-ip: find the worker on the local network and point the "worker" ssh entry at it.
+#   worker-ip            find the worker by its SSH host key, then update ~/.ssh/config if the IP changed
+#   worker-ip find       only print the worker's current IP
+#   worker-ip set IP     point the "worker" entry at IP and test it
+#   worker-ip show       print the IP the "worker" entry uses now
+# The worker is recognised by its SSH host key fingerprint (saved in ~/.ssh/known_hosts under the
+# name "worker", because the config uses HostKeyAlias worker), so a new IP never needs a new key check.
+# Override the fingerprint with WORKER_FP=SHA256:... if known_hosts has no "worker" line.
+# The scan only finds the address; the real login still checks the worker's key against known_hosts,
+# so keep StrictHostKeyChecking on (the default) and a look-alike machine can only cause a failed login.
+set -euo pipefail
+CONFIG="${WORKER_SSH_CONFIG:-$HOME/.ssh/config}"
+die() { echo "worker-ip: $*" >&2; exit 1; }
+
+fingerprint() {
+  if [ -n "${WORKER_FP:-}" ]; then echo "$WORKER_FP"; return; fi
+  ssh-keygen -l -F worker 2>/dev/null | awk '/ED25519/ {print $2; exit}'
+}
+
+current() { awk '/^Host worker$/ {f=1; next} /^(Host|Match)[ \t]/ {f=0} f && tolower($0) ~ /^[ \t]*hostname[ \t=]/ {sub(/^[ \t]*[Hh]ost[Nn]ame[ \t=]+/, ""); print $1; exit}' "$CONFIG"; }
+
+find_ip() {
+  local fp ip iface net tmp
+  fp=$(fingerprint)
+  [ -n "$fp" ] || die "no saved fingerprint for \"worker\" in ~/.ssh/known_hosts; set WORKER_FP=SHA256:..."
+  ip=$(current || true)
+  # 1) the IP we already use
+  if [ -n "$ip" ] && [ "$(ssh-keyscan -T 2 -t ed25519 "$ip" 2>/dev/null | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')" = "$fp" ]; then
+    echo "$ip"; return
+  fi
+  # 2) scan this Mac's /24 for a host with that SSH host key
+  iface=$(route -n get default 2>/dev/null | awk '/interface:/ {print $2}')
+  net=$(ipconfig getifaddr "${iface:-en0}" | cut -d. -f1-3)
+  [ -n "$net" ] || die "this Mac has no local IP (is Wi-Fi on?)"
+  echo "scanning $net.1-254 for the worker's SSH key..." >&2
+  tmp=$(mktemp -d)
+  for h in $(seq 1 254); do
+    ( k=$(ssh-keyscan -T 2 -t ed25519 "$net.$h" 2>/dev/null) && [ -n "$k" ] \
+        && [ "$(printf '%s\n' "$k" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')" = "$fp" ] \
+        && echo "$net.$h" > "$tmp/found" ) &
+    [ $((h % 64)) -eq 0 ] && wait
+  done
+  wait
+  [ -s "$tmp/found" ] || { rm -rf "$tmp"; die "worker not found on $net.0/24. Is it on, awake and on the same Wi-Fi? On the worker, run: hostname -I"; }
+  cat "$tmp/found"; rm -rf "$tmp"
+}
+
+set_ip() {
+  local new=$1 old
+  [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "not an IPv4 address: $new"
+  grep -q '^Host worker$' "$CONFIG" || die "no \"Host worker\" entry in ~/.ssh/config (see README, Mac step 2)"
+  old=$(current)
+  if [ "$old" = "$new" ]; then echo "worker is already $new"; else
+    ( umask 077; cp "$CONFIG" "$CONFIG.bak-$(date +%Y%m%d%H%M%S)" )
+    local tmp; tmp=$(umask 077; mktemp)
+    awk -v ip="$new" '/^Host worker$/ {f=1; print; next} /^(Host|Match)[ \t]/ {f=0}
+      f && tolower($0) ~ /^[ \t]*hostname[ \t=]/ {print "  HostName " ip; next} {print}' "$CONFIG" > "$tmp"
+    cat "$tmp" > "$CONFIG"   # write in place: keeps a symlinked config and its permissions
+    rm -f "$tmp"
+    [ "$(current)" = "$new" ] || die "could not update the HostName line of \"Host worker\"; edit ~/.ssh/config by hand"
+    echo "worker: $old -> $new (backup of the old config kept next to it)"
+  fi
+  ssh -O exit worker 2>/dev/null || true   # drop a shared connection to the old address
+  ssh -o BatchMode=yes -o ConnectTimeout=5 worker 'echo "reached $(hostname) as $(whoami)"' || die "ssh worker still fails"
+}
+
+case "${1:-auto}" in
+  find) find_ip ;;
+  show) current ;;
+  set)  [ -n "${2:-}" ] || die "usage: worker-ip set IP"; set_ip "$2" ;;
+  auto) ip=$(find_ip); set_ip "$ip" ;;
+  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac

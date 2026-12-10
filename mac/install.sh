@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# install.sh: set up the Mac side. Safe to run twice.
+#   - links rstat, rrun, wprobe, wdash, worker-ip, wtunnel and worker-status.sh into ~/bin (they stay in this repo, so a git pull updates them)
+#   - puts ~/bin on PATH in ~/.zshrc
+#   - adds the start-of-session check and permission rules to ~/.claude/settings.json (backup first)
+# Usage: bash mac/install.sh            read-only commands (rstat, rrun ls/log/wait, wtunnel status) run without
+#                                       a prompt; Claude still asks before it starts a job or runs ssh on the worker
+#        bash mac/install.sh --trust    also let Claude start rrun jobs (any command, on the worker) without asking
+# It does not touch ~/.ssh: the README's Mac step 2 adds the "worker" entry to ~/.ssh/config.
+set -euo pipefail
+TRUST=0
+[ "${1:-}" = "--trust" ] && TRUST=1
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+mkdir -p "$HOME/bin" "$HOME/.claude"
+
+for t in rstat rrun wprobe wdash worker-ip wtunnel worker-status.sh; do
+  chmod +x "$REPO/bin/$t"
+  if [ -e "$HOME/bin/$t" ] && [ ! -L "$HOME/bin/$t" ]; then
+    mv "$HOME/bin/$t" "$HOME/bin/$t.before-mac-linux-worker"; echo "kept your old ~/bin/$t as ~/bin/$t.before-mac-linux-worker"
+  fi
+  ln -sfn "$REPO/bin/$t" "$HOME/bin/$t"
+done
+echo "linked tools into ~/bin"
+
+if ! grep -qs 'HOME/bin' "$HOME/.zshrc"; then
+  printf '\n# worker tools (mac-linux-worker)\nexport PATH="$HOME/bin:$PATH"\n' >> "$HOME/.zshrc"
+  echo "added ~/bin to PATH in ~/.zshrc (new terminals pick it up)"
+fi
+
+TRUST=$TRUST python3 - <<'EOF_PY'
+import json, os, shutil, time
+path = os.path.expanduser("~/.claude/settings.json")
+data = {}
+if os.path.exists(path):
+    shutil.copy2(path, path + ".bak-" + time.strftime("%Y%m%d%H%M%S"))
+    with open(path) as f:
+        data = json.load(f)
+allow = data.setdefault("permissions", {}).setdefault("allow", [])
+rules = ["Bash(rstat)", "Bash(rrun ls)", "Bash(rrun log *)", "Bash(rrun wait *)", "Bash(wtunnel status)"]
+if os.environ.get("TRUST") == "1":
+    rules += ["Bash(rrun *)", "Bash(wdash *)"]
+for rule in rules:
+    if rule not in allow:
+        allow.append(rule)
+hook_cmd = "~/bin/worker-status.sh"
+entries = data.setdefault("hooks", {}).setdefault("SessionStart", [])
+if not any(h.get("command") == hook_cmd for e in entries for h in e.get("hooks", [])):
+    entries.append({"matcher": "startup|resume",
+                    "hooks": [{"type": "command", "command": hook_cmd, "timeout": 30}]})
+tmp = path + ".tmp"
+with open(tmp, "w") as f:
+    json.dump(data, f, indent=2)
+    f.write("\n")
+os.replace(tmp, path)
+print("updated", path)
+EOF_PY
+echo done

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# rstat: live CPU, RAM, swap and disk facts for this machine and the worker, side by side.
+# Usage: rstat          (worker ssh alias comes from $RHOST, default "worker")
+HOST="${RHOST:-worker}"
+PROBE="$(dirname "$(readlink "$0" 2>/dev/null || echo "$0")")/wprobe"
+[ -f "$PROBE" ] || PROBE="$HOME/bin/wprobe"
+
+tmp=$(mktemp -d)
+bash "$PROBE" > "$tmp/local" 2>/dev/null &
+ssh -o BatchMode=yes -o ConnectTimeout=3 "$HOST" bash -s < "$PROBE" > "$tmp/worker" 2>/dev/null &
+wait
+# Keep only well-formed key=value fields, so odd text from a machine (hostname, OS name) can never
+# reach Claude's session context as free text.
+clean() { tr ' ' '\n' < "$1" | grep -E '^[a-z_]+=[A-Za-z0-9._/%:+-]*$' | tr '\n' ' '; }
+echo "local  $(clean "$tmp/local")"
+if [ -s "$tmp/worker" ]; then
+  echo "worker $(clean "$tmp/worker")"
+else
+  echo "worker UNREACHABLE at $(date +%H:%M) (ssh $HOST failed)"
+fi
+rm -rf "$tmp"

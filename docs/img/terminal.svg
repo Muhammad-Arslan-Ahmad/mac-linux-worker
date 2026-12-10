@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" width="900" height="520" role="img" aria-label="Terminal replay: rstat shows both machines, rrun starts a job on the worker, waits for it and prints its log.">
+<title>Terminal session: rstat, rrun run, rrun wait, rrun log</title>
+<defs><clipPath id="c1"><rect class="r1" x="36" y="68" width="58.6" height="22"/></clipPath><clipPath id="c2"><rect class="r2" x="36" y="188" width="277.0" height="22"/></clipPath><clipPath id="c3"><rect class="r3" x="36" y="260" width="144.4" height="22"/></clipPath><clipPath id="c4"><rect class="r4" x="36" y="308" width="136.6" height="22"/></clipPath></defs>
+<style>
+text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;fill:#e6edf3;white-space:pre}
+.g{fill:#3fb950}.w{fill:#fff;font-weight:700}.d{fill:#8b949e}
+.t{font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-size:13px;fill:#8b949e}
+
+@media (prefers-reduced-motion:no-preference){
+@keyframes kr1{0%,2.99%{width:0;animation-timing-function:steps(7,end)}3.0%{width:0}6.0%,97.0%{width:58.6px}99.0%,100%{width:0}}
+@keyframes cv1{0%,2.7%{visibility:hidden}2.8%,9.25%{visibility:visible}9.3%,100%{visibility:hidden}}
+@keyframes cm1{0%,3.0%{transform:translateX(0)}6.0%,100%{transform:translateX(54.6px)}}
+@keyframes o1{0%,9.49%{visibility:hidden}9.5%,97.0%{visibility:visible}99.0%,100%{visibility:hidden}}
+@keyframes o2{0%,9.49%{visibility:hidden}9.5%,97.0%{visibility:visible}99.0%,100%{visibility:hidden}}
+@keyframes o3{0%,9.49%{visibility:hidden}9.5%,97.0%{visibility:visible}99.0%,100%{visibility:hidden}}
+@keyframes o4{0%,9.49%{visibility:hidden}9.5%,97.0%{visibility:visible}99.0%,100%{visibility:hidden}}
+@keyframes kr2{0%,16.49%{width:0;animation-timing-function:steps(35,end)}16.5%{width:0}24.5%,97.0%{width:277.0px}99.0%,100%{width:0}}
+@keyframes cv2{0%,16.2%{visibility:hidden}16.3%,26.75%{visibility:visible}26.8%,100%{visibility:hidden}}
+@keyframes cm2{0%,16.5%{transform:translateX(0)}24.5%,100%{transform:translateX(273.0px)}}
+@keyframes o6{0%,26.99%{visibility:hidden}27.0%,97.0%{visibility:visible}99.0%,100%{visibility:hidden}}
+@keyframes o7{0%,26.99%{visibility:hidden}27.0%,97.0%{visibility:visible}99.0%,100%{visibility:hidden}}
+@keyframes kr3{0%,34.99%{width:0;animation-timing-function:steps(18,end)}35.0%{width:0}39.5%,97.0%{width:144.4px}99.0%,100%{width:0}}
+@keyframes cv3{0%,34.7%{visibility:hidden}34.8%,44.75%{visibility:visible}44.8%,100%{visibility:hidden}}
+@keyframes cm3{0%,35.0%{transform:translateX(0)}39.5%,100%{transform:translateX(140.4px)}}
+@keyframes o9{0%,44.99%{visibility:hidden}45.0%,97.0%{visibility:visible}99.0%,100%{visibility:hidden}}
+@keyframes kr4{0%,51.49%{width:0;animation-timing-function:steps(17,end)}51.5%{width:0}55.5%,97.0%{width:136.6px}99.0%,100%{width:0}}
+@keyframes cv4{0%,51.2%{visibility:hidden}51.3%,57.25%{visibility:visible}57.3%,100%{visibility:hidden}}
+@keyframes cm4{0%,51.5%{transform:translateX(0)}55.5%,100%{transform:translateX(132.6px)}}
+@keyframes o11{0%,57.49%{visibility:hidden}57.5%,97.0%{visibility:visible}99.0%,100%{visibility:hidden}}
+@keyframes o12{0%,61.49%{visibility:hidden}61.5%,97.0%{visibility:visible}99.0%,100%{visibility:hidden}}
+@keyframes o13{0%,65.49%{visibility:hidden}65.5%,97.0%{visibility:visible}99.0%,100%{visibility:hidden}}
+@keyframes o14{0%,69.49%{visibility:hidden}69.5%,97.0%{visibility:visible}99.0%,100%{visibility:hidden}}
+@keyframes o15{0%,73.99%{visibility:hidden}74.0%,97.0%{visibility:visible}99.0%,100%{visibility:hidden}}
+@keyframes fp{0%,77.99%{visibility:hidden}78.0%,97.0%{visibility:visible}99.0%,100%{visibility:hidden}}
+@keyframes fc{0%,77.99%{visibility:hidden}78.0%,97.0%{visibility:visible}99.0%,100%{visibility:hidden}}
+@keyframes bl{0%,49%{visibility:inherit}50%,100%{visibility:hidden}}
+.r1{animation:kr1 20.0s infinite}
+.cv1{animation:cv1 20.0s infinite}.cm1{animation:cm1 20.0s infinite;animation-timing-function:steps(7,end)}
+.o1{animation:o1 20.0s infinite}
+.o2{animation:o2 20.0s infinite}
+.o3{animation:o3 20.0s infinite}
+.o4{animation:o4 20.0s infinite}
+.r2{animation:kr2 20.0s infinite}
+.cv2{animation:cv2 20.0s infinite}.cm2{animation:cm2 20.0s infinite;animation-timing-function:steps(35,end)}
+.o6{animation:o6 20.0s infinite}
+.o7{animation:o7 20.0s infinite}
+.r3{animation:kr3 20.0s infinite}
+.cv3{animation:cv3 20.0s infinite}.cm3{animation:cm3 20.0s infinite;animation-timing-function:steps(18,end)}
+.o9{animation:o9 20.0s infinite}
+.r4{animation:kr4 20.0s infinite}
+.cv4{animation:cv4 20.0s infinite}.cm4{animation:cm4 20.0s infinite;animation-timing-function:steps(17,end)}
+.o11{animation:o11 20.0s infinite}
+.o12{animation:o12 20.0s infinite}
+.o13{animation:o13 20.0s infinite}
+.o14{animation:o14 20.0s infinite}
+.o15{animation:o15 20.0s infinite}
+.fp{animation:fp 20.0s infinite}
+.fc{animation:fc 20.0s infinite}
+.blink{animation:bl 1s steps(1) infinite}
+}
+@media (prefers-reduced-motion:reduce){.cv1,.cv2,.cv3,.cv4{display:none}}
+</style>
+<rect x="0" y="0" width="900" height="520" rx="14" fill="#0d1117"/>
+<rect x="0.5" y="0.5" width="899" height="519" rx="14" fill="none" stroke="#30363d"/>
+<path d="M0 14a14 14 0 0 1 14-14h872a14 14 0 0 1 14 14v28H0z" fill="#161b22"/>
+<line x1="0" y1="42" x2="900" y2="42" stroke="#30363d"/>
+<circle cx="26" cy="21" r="6" fill="#ff5f56"/><circle cx="48" cy="21" r="6" fill="#ffbd2e"/><circle cx="70" cy="21" r="6" fill="#27c93f"/>
+<text class="t" x="450" y="26" text-anchor="middle">Terminal</text>
+<text x="36" y="84" clip-path="url(#c1)" textLength="54.6" lengthAdjust="spacing" xml:space="preserve"><tspan class="g">$ </tspan><tspan class="w">rstat</tspan></text>
+<text class="o o1" x="36" y="108" xml:space="preserve">local  host=mac os=macOS-13.7.8 cores=8</text>
+<text class="o o2" x="36" y="132" xml:space="preserve">       cpu_pct=64 ram_total_mb=16384 ram_available_mb=2962 swap_used_mb=8804 mem_pressure=warning</text>
+<text class="o o3" x="36" y="156" xml:space="preserve">worker host=worker os=Ubuntu-26.04 cores=8</text>
+<text class="o o4" x="36" y="180" xml:space="preserve">       cpu_pct=0 ram_total_mb=31307 ram_available_mb=21727 swap_used_mb=0 mem_pressure=psi0.00</text>
+<text x="36" y="204" clip-path="url(#c2)" textLength="273.0" lengthAdjust="spacing" xml:space="preserve"><tspan class="g">$ </tspan><tspan class="w">rrun run -n stress -- ./stress.sh</tspan></text>
+<text class="o o6" x="36" y="228" xml:space="preserve">stress</text>
+<text class="o o7" x="36" y="252" xml:space="preserve">started on worker. Follow with: rrun log stress -f   |   wait with: rrun wait stress</text>
+<text x="36" y="276" clip-path="url(#c3)" textLength="140.4" lengthAdjust="spacing" xml:space="preserve"><tspan class="g">$ </tspan><tspan class="w">rrun wait stress</tspan></text>
+<text class="o o9" x="36" y="300" xml:space="preserve">job stress finished with exit code 0</text>
+<text x="36" y="324" clip-path="url(#c4)" textLength="132.6" lengthAdjust="spacing" xml:space="preserve"><tspan class="g">$ </tspan><tspan class="w">rrun log stress</tspan></text>
+<text class="d o11" x="36" y="348" xml:space="preserve"># start 2026-12-11T02:48:19 host=worker cores=8</text>
+<text class="o o12" x="36" y="372" xml:space="preserve">8 CPU spinners + 12 GiB RAM for 60 s</text>
+<text class="o o13" x="36" y="396" xml:space="preserve">12 GiB touched</text>
+<text class="o o14" x="36" y="420" xml:space="preserve">stress done</text>
+<text class="d o15" x="36" y="444" xml:space="preserve"># exit=0 2026-12-11T02:49:19</text>
+<text class="fp" x="36" y="468"><tspan class="g">$ </tspan></text>
+<g class="cv1" visibility="hidden"><g class="cm1"><rect class="blink" x="36" y="71" width="7" height="16" fill="#e6edf3"/></g></g>
+<g class="cv2" visibility="hidden"><g class="cm2"><rect class="blink" x="36" y="191" width="7" height="16" fill="#e6edf3"/></g></g>
+<g class="cv3" visibility="hidden"><g class="cm3"><rect class="blink" x="36" y="263" width="7" height="16" fill="#e6edf3"/></g></g>
+<g class="cv4" visibility="hidden"><g class="cm4"><rect class="blink" x="36" y="311" width="7" height="16" fill="#e6edf3"/></g></g>
+<g class="fc"><rect class="blink" x="51.6" y="455" width="7" height="16" fill="#e6edf3"/></g>
+</svg>

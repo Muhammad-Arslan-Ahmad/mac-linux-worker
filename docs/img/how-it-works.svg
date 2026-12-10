@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" width="900" height="360" role="img" aria-label="Your Mac sends your code and a command over SSH to the worker laptop; logs, exit code and results come back.">
+<title>How it works: Mac to worker over SSH</title>
+<defs>
+<marker id="ab" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#257de0"/></marker>
+<marker id="ao" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#f47230"/></marker>
+</defs>
+<style>
+text{font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#191919}
+.m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:700}
+.h{font-size:17px;font-weight:700}.s{font-size:12.5px;fill:#57606a}.r{font-size:12.5px}.l{font-size:13px;font-weight:600}.f{font-size:12px;fill:#6e7781}
+.pk{opacity:0}
+.bar{transform-box:fill-box;transform-origin:left center}
+.ring{opacity:.6}
+@media (prefers-reduced-motion:no-preference){
+.pk{animation-duration:4s;animation-iteration-count:infinite;animation-timing-function:linear}
+.pf{animation-name:pf}.pb{animation-name:pb}
+@keyframes pf{0%{opacity:0;transform:translateX(0)}3%{opacity:1}40%{opacity:1;transform:translateX(300px)}43%,100%{opacity:0;transform:translateX(300px)}}
+@keyframes pb{0%,50%{opacity:0;transform:translateX(300px)}53%{opacity:1}90%{opacity:1;transform:translateX(0)}93%,100%{opacity:0;transform:translateX(0)}}
+.bar{animation:bar 4s infinite}
+@keyframes bar{0%,40%{transform:scaleX(.04)}58%,72%{transform:scaleX(1)}78%,100%{transform:scaleX(.04)}}
+.ring{animation:ring 4s ease-in-out infinite}
+@keyframes ring{0%,40%{opacity:0;stroke-width:2}58%{opacity:.9;stroke-width:5}72%{opacity:.9;stroke-width:5}80%,100%{opacity:0;stroke-width:2}}
+}
+</style>
+<rect width="900" height="360" rx="16" fill="#f6f7f9"/>
+<rect x="0.5" y="0.5" width="899" height="359" rx="16" fill="none" stroke="#d0d7de"/>
+<rect x="40" y="30" width="240" height="250" rx="12" fill="#fff" stroke="#257de0" stroke-width="2"/>
+<rect x="40" y="30" width="240" height="6" rx="3" fill="#257de0"/>
+<text class="h" x="160" y="66" text-anchor="middle">Your Mac</text>
+<text class="s" x="160" y="86" text-anchor="middle">editor, browser, Claude Code</text>
+<g>
+<rect x="56" y="108" width="208" height="34" rx="8" fill="#e8f1fc"/><text class="r" x="68" y="130"><tspan class="m">rrun</tspan> — send a job</text>
+<rect x="56" y="150" width="208" height="34" rx="8" fill="#e8f1fc"/><text class="r" x="68" y="172"><tspan class="m">rstat</tspan> — live numbers</text>
+<rect x="56" y="192" width="208" height="34" rx="8" fill="#e8f1fc"/><text class="r" x="68" y="214"><tspan class="m">wdash</tspan> — live dashboard</text>
+</g>
+<rect x="620" y="30" width="240" height="250" rx="12" fill="#fff" stroke="#f47230" stroke-width="2"/>
+<rect class="ring" x="616" y="26" width="248" height="258" rx="15" fill="none" stroke="#f47230"/>
+<rect x="620" y="30" width="240" height="6" rx="3" fill="#f47230"/>
+<text class="h" x="740" y="66" text-anchor="middle">Worker laptop (Linux)</text>
+<text class="s" x="740" y="86" text-anchor="middle">spare CPU and RAM</text>
+<rect x="636" y="108" width="208" height="30" rx="8" fill="#fdeee6"/><text class="r" x="648" y="128">copy of your repo</text>
+<rect x="636" y="144" width="208" height="30" rx="8" fill="#fdeee6"/><text class="r" x="648" y="164">one clean folder per job</text>
+<rect x="636" y="180" width="208" height="30" rx="8" fill="#fdeee6"/><text class="r" x="648" y="200">jobs keep running in tmux</text>
+<text class="s" x="636" y="239" style="font-weight:600">CPU</text>
+<rect x="672" y="230" width="172" height="10" rx="5" fill="#e6e8eb"/>
+<rect class="bar" x="672" y="230" width="172" height="10" rx="5" fill="#f47230"/>
+<text class="l" x="450" y="108" text-anchor="middle">1. your code + the command  →</text>
+<line x1="300" y1="130" x2="600" y2="130" stroke="#257de0" stroke-width="2" stroke-dasharray="5 5" marker-end="url(#ab)"/>
+<line x1="600" y1="185" x2="300" y2="185" stroke="#f47230" stroke-width="2" stroke-dasharray="5 5" marker-end="url(#ao)"/>
+<text class="l" x="450" y="212" text-anchor="middle">←  2. logs, exit code, results</text>
+<circle class="pk pf" cx="300" cy="130" r="6" fill="#257de0" style="animation-delay:0s"/><circle class="pk pf" cx="300" cy="130" r="6" fill="#257de0" style="animation-delay:-0.3s"/><circle class="pk pf" cx="300" cy="130" r="6" fill="#257de0" style="animation-delay:-0.6s"/><circle class="pk pb" cx="300" cy="185" r="6" fill="#f47230" style="animation-delay:0s"/><circle class="pk pb" cx="300" cy="185" r="6" fill="#f47230" style="animation-delay:-0.3s"/><circle class="pk pb" cx="300" cy="185" r="6" fill="#f47230" style="animation-delay:-0.6s"/>
+<text class="s" x="450" y="250" text-anchor="middle">over SSH on your Wi-Fi (key-only)</text>
+<text class="f" x="450" y="326" text-anchor="middle">RAM is not pooled: each program uses the RAM of the machine it runs on.</text>
+</svg>

@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# wtunnel: make ports of services running on the worker appear on this Mac's localhost.
+#   wtunnel install      start now and at every login, reconnecting by itself (macOS login agent)
+#   wtunnel status       is it running, and which ports answer on this Mac
+#   wtunnel stop         stop it until the next `wtunnel start` or login
+#   wtunnel start        start it again
+#   wtunnel uninstall    remove the login agent
+#   wtunnel run          run in the foreground (what the login agent runs; Ctrl-C stops)
+# Ports come from ~/.config/mac-linux-worker/tunnel.conf, for example:  PORTS="8081 54321 54322 54324"
+# Each port is bound to 127.0.0.1 only, so nothing is opened to the network.
+set -euo pipefail
+HOST="${RHOST:-worker}"
+CONF="$HOME/.config/mac-linux-worker/tunnel.conf"
+LABEL="com.mac-linux-worker.wtunnel"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+LOG="$HOME/Library/Logs/wtunnel.log"
+# The login agent runs a copy kept here: macOS blocks background agents from reading ~/Documents, ~/Desktop
+# and ~/Downloads, where a clone of this repo often lives.
+AGENT_COPY="$HOME/Library/Application Support/mac-linux-worker/wtunnel"
+SELF="$(cd "$(dirname "$(readlink "$0" 2>/dev/null || echo "$0")")" && pwd)/$(basename "$(readlink "$0" 2>/dev/null || echo "$0")")"
+die() { echo "wtunnel: $*" >&2; exit 1; }
+
+ports() {
+  PORTS=""
+  [ -f "$CONF" ] && . "$CONF"
+  [ -n "$PORTS" ] || die "no ports configured. Put a line like PORTS=\"8081 54321\" in $CONF"
+  for p in $PORTS; do [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -ge 1024 ] && [ "$p" -le 65535 ] || die "bad port: $p"; done
+  echo "$PORTS"
+}
+
+run() {
+  local args=() p
+  for p in $(ports); do args+=(-L "127.0.0.1:$p:127.0.0.1:$p"); done
+  while true; do
+    if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 1000000 ]; then tail -n 200 "$LOG" > "$LOG.tmp" && cat "$LOG.tmp" > "$LOG" && rm -f "$LOG.tmp"; fi
+    echo "$(date '+%F %T') connecting to $HOST for ports: $(ports)"
+    /usr/bin/ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=10 \
+      -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=no -o ControlPath=none -o GatewayPorts=no \
+      "${args[@]}" "$HOST" || true
+    echo "$(date '+%F %T') tunnel closed (worker asleep, Wi-Fi change or a port already in use here); retrying in 5 s"
+    sleep 5
+  done
+}
+
+status() {
+  if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+    echo "login agent: loaded ($(launchctl print "gui/$(id -u)/$LABEL" | awk '/state =/ {print $3; exit}'))"
+  else
+    echo "login agent: not loaded (wtunnel install / wtunnel start)"
+  fi
+  local p who
+  for p in $(ports); do
+    who=$(lsof -nP -iTCP:"$p" -sTCP:LISTEN 2>/dev/null | awk 'NR==2 {print $1}' || true)
+    if [ "$who" = "ssh" ]; then echo "  localhost:$p  -> worker:$p   ok"
+    elif [ -n "$who" ]; then echo "  localhost:$p  taken by $who on this Mac (the tunnel waits until it is free)"
+    else echo "  localhost:$p  not open"; fi
+  done
+  echo "log: $LOG"
+}
+
+xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+write_plist() {
+  [[ "$HOST" =~ ^[A-Za-z0-9._@-]+$ ]] && [[ "$HOST" != -* ]] || die "bad worker host name: $HOST"
+  mkdir -p "$(dirname "$PLIST")" "$(dirname "$LOG")" "$(dirname "$AGENT_COPY")"
+  install -m 755 "$SELF" "$AGENT_COPY"
+  cat > "$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>$(xml "$AGENT_COPY")</string><string>run</string></array>
+  <key>EnvironmentVariables</key><dict><key>RHOST</key><string>$(xml "$HOST")</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>$(xml "$LOG")</string>
+  <key>StandardErrorPath</key><string>$(xml "$LOG")</string>
+</dict></plist>
+EOF
+}
+
+case "${1:-status}" in
+  run) run ;;
+  install) ports >/dev/null; write_plist
+    launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+    launchctl bootstrap "gui/$(id -u)" "$PLIST"; sleep 3; status ;;
+  start) [ -f "$PLIST" ] || die "not installed: run wtunnel install"
+    launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null || launchctl kickstart -k "gui/$(id -u)/$LABEL"; sleep 3; status ;;
+  stop) launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null && echo "stopped" || echo "was not running" ;;
+  uninstall) launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true; rm -f "$PLIST" "$AGENT_COPY"; echo "removed the login agent" ;;
+  status) status ;;
+  *) sed -n '2,10p' "$SELF" | sed 's/^# \{0,1\}//' ;;
+esac

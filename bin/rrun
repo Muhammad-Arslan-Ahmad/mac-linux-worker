@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# rrun: run heavy commands on the worker, from a git snapshot of the current repo.
+#   rrun run [-n NAME] [-r] [-m SIZE] -- COMMAND...   start a detached job on the worker
+#   rrun ls                                            list jobs and their state
+#   rrun log NAME [-f]                                 show (or follow) a job's log
+#   rrun wait NAME                                     wait for a job; exit with its exit code
+#   rrun fetch NAME                                    bring results/NAME back (jobs started with -r)
+#   rrun stop NAME                                     stop a running job
+#   rrun clean NAME                                    delete a job's worktree and files
+# Env: RHOST (ssh alias, default "worker").
+# Based on the Linux-to-Linux worker runbook; this copy runs on macOS (bash 3.2 or 5) as well as Linux.
+set -euo pipefail
+HOST="${RHOST:-worker}"
+[[ "$HOST" =~ ^[A-Za-z0-9._@-]+$ ]] && [[ "$HOST" != -* ]] || { echo "rrun: bad RHOST: $HOST" >&2; exit 1; }
+R() { ssh -o BatchMode=yes -o ConnectTimeout=5 "$HOST" "$@"; }
+die() { echo "rrun: $*" >&2; exit 1; }
+need_name() { [[ "${1:-}" =~ ^[A-Za-z0-9._-]+$ ]] || die "bad or missing job name"; }
+repo_info() {
+  root=$(git rev-parse --show-toplevel 2>/dev/null) || die "run this inside a git repo"
+  proj=$(basename "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null | sed 's#/\.git$##')")
+  [ -n "$proj" ] && [ "$proj" != "." ] || proj=$(basename "$root")
+  [[ "$proj" =~ ^[A-Za-z0-9._-]+$ ]] || die "repo folder name has unsupported characters: $proj"
+  url="$HOST:repos/$proj.git"
+}
+
+remote_start() {   # runs on the worker
+  set -e
+  name=$1; proj=$2; commit=$3; collect=$4; mem=$5; cmdline=$6
+  command -v tmux >/dev/null || { echo "tmux is not installed on the worker" >&2; exit 1; }
+  bare="$HOME/repos/$proj.git"; job="$HOME/jobs/$name"; wt="$job/work"
+  [ -e "$job" ] && { echo "job $name already exists on the worker" >&2; exit 1; }
+  mkdir -p "$job"
+  git -C "$bare" worktree add -q --detach "$wt" "$commit"
+  printf '%s\n' "$cmdline" > "$job/cmd"
+  printf 'wt=%q\nbare=%q\nname=%q\ncollect=%q\n' "$wt" "$bare" "$name" "$collect" > "$job/meta"
+  cat > "$job/run.sh" <<'RUNEOF'
+#!/usr/bin/env bash
+job=$(dirname "$(readlink -f "$0")")
+. "$job/meta"
+cd "$wt"
+{
+  echo "# start $(date +%FT%T) host=$(hostname) cores=$(nproc)"
+  rc=0
+  bash "$job/cmd" || rc=$?
+  echo "# exit=$rc $(date +%FT%T)"
+  if [ "$collect" = 1 ]; then
+    git add -A
+    git diff --cached --quiet || git -c user.name=rrun -c user.email=rrun@localhost commit -qm "rrun results $name"
+    git update-ref "refs/heads/results/$name" HEAD
+    echo "# results saved as branch results/$name"
+  fi
+  echo "$rc" > "$job/exit"
+} >> "$job/log" 2>&1
+RUNEOF
+  chmod +x "$job/run.sh"
+  if [ -n "$mem" ]; then
+    tmux new-session -d -s "rrun-$name" "systemd-run --user --scope -q -p MemoryMax=$mem bash $job/run.sh"
+  else
+    tmux new-session -d -s "rrun-$name" "bash $job/run.sh"
+  fi
+}
+
+remote_ls() {      # runs on the worker
+  for d in "$HOME"/jobs/*/; do
+    [ -d "$d" ] || continue
+    n=$(basename "$d")
+    if tmux has-session -t "rrun-$n" 2>/dev/null; then s=running
+    elif [ -f "$d/exit" ]; then s="done exit=$(cat "$d/exit")"
+    else s="stopped"; fi
+    printf '%-22s %-14s %s\n' "$n" "$s" "$(head -c 70 "$d/cmd" 2>/dev/null | head -1)"
+  done
+}
+
+remote_clean() {   # runs on the worker
+  name=$1
+  job="$HOME/jobs/$name"
+  [ -d "$job" ] || { echo "no such job: $name" >&2; exit 1; }
+  tmux kill-session -t "rrun-$name" 2>/dev/null || true
+  for b in "$HOME"/repos/*.git; do
+    [ -d "$b/worktrees" ] && git -C "$b" worktree remove --force "$job/work" 2>/dev/null || true
+    git -C "$b" update-ref -d "refs/heads/wip/$name" 2>/dev/null || true
+    git -C "$b" prune --expire=now 2>/dev/null || true   # drop the job's loose snapshot objects now
+  done
+  rm -rf -- "$job"
+}
+
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  run)
+    name=""; collect=0; mem=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -n) name="$2"; shift 2 ;;
+        -r) collect=1; shift ;;
+        -m) mem="$2"; shift 2 ;;
+        --) shift; break ;;
+        *) break ;;
+      esac
+    done
+    [ $# -gt 0 ] || die "no command given. Example: rrun run -- npm test"
+    [ -z "$mem" ] || [[ "$mem" =~ ^[0-9]+[KMGT]?$ ]] || die "bad -m size: $mem (example: 12G)"
+    [ -n "$name" ] || name="job-$(date +%m%d-%H%M%S)"
+    need_name "$name"
+    repo_info
+    git rev-parse --verify -q HEAD >/dev/null || die "the repo has no commits yet"
+    R true 2>/dev/null || die "cannot reach the worker with: ssh $HOST. Is it awake and on the same Wi-Fi?"
+    [ "$(R uname -m)" = "$(uname -m)" ] || echo "rrun: warning: CPU architecture differs between hosts; build natively on the worker" >&2
+    # Snapshot of the working tree (tracked + untracked, not ignored) without touching your index.
+    # Starts from a copy of the real index so git reuses its file-stat cache (fast on big repos).
+    tmpdir=$(mktemp -d); tmpidx="$tmpdir/index"
+    commit=$(cd "$root" && TMPIDX="$tmpidx" bash -c '
+        cp "$(git rev-parse --git-path index)" "$TMPIDX" 2>/dev/null || GIT_INDEX_FILE="$TMPIDX" git read-tree HEAD
+        export GIT_INDEX_FILE="$TMPIDX"
+        git add -A && git -c user.name=rrun -c user.email=rrun@localhost commit-tree "$(git write-tree)" -p HEAD -m "rrun snapshot"') \
+      || { rm -rf "$tmpdir"; die "could not snapshot the working tree"; }
+    rm -rf "$tmpdir"
+    R "git init --bare -q repos/$proj.git"
+    git push -q "$url" "$commit:refs/heads/wip/$name" || die "git push to the worker failed (check: ssh $HOST true)"
+    cmdline=$(printf '%q ' "$@")
+    R bash -s <<<"$(declare -f remote_start); remote_start $(printf '%q ' "$name" "$proj" "$commit" "$collect" "$mem" "$cmdline")"
+    echo "$name"
+    echo "started on $HOST. Follow with: rrun log $name -f   |   wait with: rrun wait $name" >&2
+    ;;
+  ls)
+    R bash -s <<<"$(declare -f remote_ls); remote_ls"
+    ;;
+  log)
+    need_name "${1:-}"; n="$1"; shift
+    if [ "${1:-}" = "-f" ]; then R "tail -n 100 -f ~/jobs/$n/log"; else R "cat ~/jobs/$n/log"; fi
+    ;;
+  wait)
+    need_name "${1:-}"; n="$1"
+    while ! R "test -f ~/jobs/$n/exit" 2>/dev/null; do
+      R "test -d ~/jobs/$n" 2>/dev/null || die "no such job: $n"
+      R "tmux has-session -t rrun-$n" 2>/dev/null || { R "test -f ~/jobs/$n/exit" 2>/dev/null && break; die "job $n is no longer running and has no exit code"; }
+      sleep 3
+    done
+    rc=$(R "cat ~/jobs/$n/exit")
+    echo "job $n finished with exit code $rc" >&2
+    exit "$rc"
+    ;;
+  fetch)
+    need_name "${1:-}"; n="$1"; repo_info
+    git fetch -q "$url" "refs/heads/results/$n:refs/remotes/$HOST-results/$n" || die "no results branch for $n (was it started with -r?)"
+    echo "fetched as $HOST-results/$n. Review with: git diff HEAD...$HOST-results/$n" >&2
+    ;;
+  stop)
+    need_name "${1:-}"; R "tmux kill-session -t rrun-$1" && echo "stopped $1" >&2
+    ;;
+  clean)
+    need_name "${1:-}"; n="$1"
+    R bash -s <<<"$(declare -f remote_clean); remote_clean $(printf '%q' "$n")"
+    echo "cleaned $n" >&2
+    ;;
+  *)
+    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac
