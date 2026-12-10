@@ -1,5 +1,9 @@
 # mac-linux-worker
 
+[![CI](https://github.com/Muhammad-Arslan-Ahmad/mac-linux-worker/actions/workflows/ci.yml/badge.svg)](https://github.com/Muhammad-Arslan-Ahmad/mac-linux-worker/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Muhammad-Arslan-Ahmad/mac-linux-worker?sort=semver)](https://github.com/Muhammad-Arslan-Ahmad/mac-linux-worker/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **Use a spare Linux laptop as extra muscle for your Mac.** Your Mac stays the place where you work:
 editor, browser, Claude Code. Heavy jobs (builds, test suites, Docker services) run on the other laptop,
 and the results come straight back. Claude Code is told about both machines and sends heavy work there
@@ -25,6 +29,7 @@ by itself.
 - [Security](#security)
 - [Uninstall](#uninstall)
 - [Limits](#limits)
+- [Contributing](#contributing)
 
 ---
 
@@ -131,6 +136,10 @@ cd mac-linux-worker
 ```
 
 You should see: a new folder `~/src/mac-linux-worker`.
+
+> **Shortcut:** `mac/get.sh` downloads the newest release and installs the Mac tools in one go (it does
+> Step 1 and Step 12 for you; you still do the key, the worker and the connection). Read it first, then:
+> `curl -fsSL https://raw.githubusercontent.com/Muhammad-Arslan-Ahmad/mac-linux-worker/main/mac/get.sh | bash`
 
 **Step 2. Make a key for the worker.** A key is how the Mac proves who it is, instead of a password.
 
@@ -324,6 +333,7 @@ Restart Claude Code. Setup is done.
 | `command-centre` (or `wdash`) | Live command centre on http://127.0.0.1:8765: what is running, stuck, done and what needs you, for each project, plus a Resources tab. See the [command centre guide](docs/command-centre.md). |
 | `wtunnel status` | Which worker ports are open on the Mac (see the next section). |
 | `worker-ip` | Finds the worker again after its IP address changed (see [When something goes wrong](#when-something-goes-wrong)). |
+| `<tool> --version` | Prints the installed version of any of the tools. |
 
 **A typical Node.js job:**
 
@@ -511,15 +521,25 @@ Remove the Mac's line from `~/.ssh/authorized_keys` on the worker as well.
 - Jobs do not survive a worker restart.
 - `rrun run -m SIZE` (a memory cap for one job) relies on systemd user sessions and is not tested on every setup.
 
-## How it was tested
+## How it is tested
 
-On a 2017 Intel MacBook Pro (macOS 13, 16 GB) with an Ubuntu 26.04 laptop (8 threads, 30 GiB) on home Wi-Fi:
+Every pull request runs ShellCheck on all scripts and the test suite in `tests/` (Bats): on Linux against
+a throwaway Ubuntu worker container over real SSH, and on macOS for the Mac-side tools. See
+[CONTRIBUTING.md](CONTRIBUTING.md) to run them yourself.
+
+The first release was also tested by hand on a 2017 Intel MacBook Pro (macOS 13, 16 GB) with an Ubuntu 26.04 laptop (8 threads, 30 GiB) on home Wi-Fi:
 
 - the setup script on a real worker (the Node.js signature check and the password-login check added since were tested separately on the same worker); key-only login; fingerprint match;
 - jobs end to end: uncommitted and untracked files arrive, exit codes come back (`exit 7` gives `rrun wait` exit 7), `-r` results return with `rrun fetch`, `stop`, `ls` and `clean` work, and the Mac project's own Git state is untouched;
 - a 60-second load test on the worker (all 8 threads at 100% and 12 GiB of memory) with the dashboard open;
 - the tunnel with four Docker service ports (API gateway, database, mail viewer, web app) answering on the Mac's `localhost`;
 - `worker-ip` finding the worker by its fingerprint in about ten seconds.
+
+## Contributing
+
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[code of conduct](CODE_OF_CONDUCT.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md). Security
+problems: please report them privately, as [SECURITY.md](SECURITY.md) explains.
 
 ## License
 

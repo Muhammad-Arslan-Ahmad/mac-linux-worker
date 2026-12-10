@@ -7,11 +7,16 @@
 #   rrun fetch NAME                                    bring results/NAME back (jobs started with -r)
 #   rrun stop NAME                                     stop a running job
 #   rrun clean NAME                                    delete a job's worktree and files
+#   rrun --version                                     print the version
 # Env: RHOST (ssh alias, default "worker").
 # Based on the Linux-to-Linux worker runbook; this copy runs on macOS (bash 3.2 or 5) as well as Linux.
 set -euo pipefail
+if [ "${1:-}" = "--version" ]; then
+  _d=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
+  echo "rrun $(cat "$_d/../VERSION" "$_d/VERSION" 2>/dev/null | head -1 || true)"; exit 0
+fi
 HOST="${RHOST:-worker}"
-[[ "$HOST" =~ ^[A-Za-z0-9._@-]+$ ]] && [[ "$HOST" != -* ]] || { echo "rrun: bad RHOST: $HOST" >&2; exit 1; }
+if ! [[ "$HOST" =~ ^[A-Za-z0-9._@-]+$ ]] || [[ "$HOST" == -* ]]; then echo "rrun: bad RHOST: $HOST" >&2; exit 1; fi
 R() { ssh -o BatchMode=yes -o ConnectTimeout=5 "$HOST" "$@"; }
 die() { echo "rrun: $*" >&2; exit 1; }
 need_name() { [[ "${1:-}" =~ ^[A-Za-z0-9._-]+$ ]] || die "bad or missing job name"; }
@@ -77,7 +82,7 @@ remote_clean() {   # runs on the worker
   [ -d "$job" ] || { echo "no such job: $name" >&2; exit 1; }
   tmux kill-session -t "rrun-$name" 2>/dev/null || true
   for b in "$HOME"/repos/*.git; do
-    [ -d "$b/worktrees" ] && git -C "$b" worktree remove --force "$job/work" 2>/dev/null || true
+    if [ -d "$b/worktrees" ]; then git -C "$b" worktree remove --force "$job/work" 2>/dev/null || true; fi
     git -C "$b" update-ref -d "refs/heads/wip/$name" 2>/dev/null || true
     git -C "$b" prune --expire=now 2>/dev/null || true   # drop the job's loose snapshot objects now
   done
