@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stub for ticket-state: `list --json` and `show ID`
+case "$1" in
+  list) cat "$STUB_DIR/tickets_list.json" ;;
+  show) cat "$STUB_DIR/ticket_show_$2.md" ;;
+  *) exit 2 ;;
+esac

@@ -1,0 +1,5 @@
+webapp-cal-170916       done exit=1    npm run verify
+webapp-full-1805        running        npm run verify
+webapp-old-0900         done exit=0    npm test
+webapp-stopped-1        stopped        npm test
+other-thing            running        sleep 100

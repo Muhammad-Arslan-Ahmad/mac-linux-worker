@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""command-centre: localhost command centre for projects, agents, jobs and PRs. See README "Command centre"."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))  # realpath, so a symlink from ~/bin works
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lib"))
+
+from command_centre import server  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(server.main())

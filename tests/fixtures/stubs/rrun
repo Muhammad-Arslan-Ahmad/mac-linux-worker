@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stub for rrun: reads $STUB_DIR/ls.txt and $STUB_DIR/logs/NAME.log
+case "$1" in
+  ls) cat "$STUB_DIR/ls.txt" ;;
+  log) cat "$STUB_DIR/logs/$2.log" ;;
+  *) exit 2 ;;
+esac

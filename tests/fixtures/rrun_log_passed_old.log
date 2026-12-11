@@ -1,0 +1,7 @@
+# start @START@ host=worker cores=8
+== FAST
+==> unit: npx vitest run
+unit  PASSED  20.0  ok
+ 38 passed (38)
+VERIFY PASSED
+# exit=0 @END@

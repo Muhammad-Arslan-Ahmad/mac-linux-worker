@@ -1,0 +1,7 @@
+[
+ {"number": 112, "title": "D1 shared pieces TOKEN=supersecret", "state": "OPEN", "isDraft": false, "headRefName": "feat/d1-shared", "updatedAt": "2026-12-11T10:00:00Z", "mergeable": "MERGEABLE", "url": "https://github.com/owner/name/pull/112"},
+ {"number": 113, "title": "Phone work", "state": "OPEN", "isDraft": true, "headRefName": "feat/phone", "updatedAt": "2026-12-11T10:00:00Z", "mergeable": "CONFLICTING", "url": "https://github.com/owner/name/pull/113"},
+ {"number": 109, "title": "Calendar", "state": "MERGED", "isDraft": false, "headRefName": "feat/calendar", "updatedAt": "@TODAY@", "mergeable": "UNKNOWN", "url": "https://github.com/owner/name/pull/109"},
+ {"number": 100, "title": "Old merged", "state": "MERGED", "isDraft": false, "headRefName": "feat/old", "updatedAt": "2020-01-01T00:00:00Z", "mergeable": "UNKNOWN", "url": "https://github.com/owner/name/pull/100"},
+ {"number": 99, "title": "Dropped", "state": "CLOSED", "isDraft": false, "headRefName": "feat/dropped", "updatedAt": "2020-01-01T00:00:00Z", "mergeable": "UNKNOWN", "url": "https://github.com/owner/name/pull/99"}
+]
