@@ -1,0 +1,14 @@
+# start @START@ host=worker cores=8
+== FULL
+==> typecheck: npx tsc --noEmit
+[32mtypecheck       PASSED   41.2  ok[0m
+npm WARN something noisy that must never leave the server
+PROMPT-MARKER please do X
+TOKEN=supersecret
+==> test: npx vitest run
+[1m[31mtest  FAILED  692.4  see tmp/verify/test.log[0m
+ Tests  3 failed | 689 passed (692)
+FAILED to load config: export AWS_SECRET_ACCESS_KEY=abc TOKEN=supersecret sk-ant-FAKE0123456789abcdef
+FULL_EXIT=1
+VERIFY FAILED
+# exit=1 @END@

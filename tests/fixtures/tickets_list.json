@@ -1,0 +1,4 @@
+[
+ {"id": "T-1", "title": "Calendar booking links", "status": "active", "phase": "build", "risk": "low", "verify_result": "none", "next_action": "write the page"},
+ {"id": "T-2", "title": "Archive tickets", "status": "done", "phase": "done", "verify_result": "passed", "next_action": ""}
+]

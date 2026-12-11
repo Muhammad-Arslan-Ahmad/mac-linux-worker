@@ -1,0 +1,5 @@
+# start @START@ host=worker cores=8
+== FULL
+==> typecheck: npx tsc --noEmit
+[32mlint             PASSED   12.0  ok[0m
+some build noise

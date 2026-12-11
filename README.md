@@ -18,6 +18,7 @@ by itself.
 - [What you need](#what-you-need)
 - [Setup, step by step](#setup-step-by-step) (about 30 minutes, once)
 - [Everyday use](#everyday-use)
+- [Command centre](docs/command-centre.md) (separate guide)
 - [Run Docker services on the worker and use them from the Mac](#run-docker-services-on-the-worker-and-use-them-from-the-mac)
 - [Tell Claude Code about the worker](#tell-claude-code-about-the-worker)
 - [When something goes wrong](#when-something-goes-wrong)
@@ -320,7 +321,7 @@ Restart Claude Code. Setup is done.
 | `rrun fetch NAME` | Brings the branch from `-r` back to the Mac: `git diff HEAD...worker-results/NAME`. |
 | `rrun ls` | All jobs on the worker: running, done (with exit code) or stopped. |
 | `rrun stop NAME` / `rrun clean NAME` | Stops a job / deletes its files on the worker. |
-| `wdash` | Live dashboard on http://127.0.0.1:8765 (`--private` hides the machine names, for screenshots). |
+| `command-centre` (or `wdash`) | Live command centre on http://127.0.0.1:8765: what is running, stuck, done and what needs you, for each project, plus a Resources tab. See the [command centre guide](docs/command-centre.md). |
 | `wtunnel status` | Which worker ports are open on the Mac (see the next section). |
 | `worker-ip` | Finds the worker again after its IP address changed (see [When something goes wrong](#when-something-goes-wrong)). |
 

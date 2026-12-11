@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Stub for gh: prints the fixture JSON
+cat "$STUB_DIR/gh_prs.json"
