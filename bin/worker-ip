@@ -15,7 +15,8 @@ die() { echo "worker-ip: $*" >&2; exit 1; }
 
 fingerprint() {
   if [ -n "${WORKER_FP:-}" ]; then echo "$WORKER_FP"; return; fi
-  ssh-keygen -l -F worker 2>/dev/null | awk '/ED25519/ {print $2; exit}'
+  # prints "worker ED25519 SHA256:..." (or "256 SHA256:... worker (ED25519)"): take the SHA256: field of the ED25519 line
+  ssh-keygen -l -F worker 2>/dev/null | awk '/ED25519/ {for (i = 1; i <= NF; i++) if ($i ~ /^SHA256:/) {print $i; exit}}'
 }
 
 current() { awk '/^Host worker$/ {f=1; next} /^(Host|Match)[ \t]/ {f=0} f && tolower($0) ~ /^[ \t]*hostname[ \t=]/ {sub(/^[ \t]*[Hh]ost[Nn]ame[ \t=]+/, ""); print $1; exit}' "$CONFIG"; }
@@ -24,6 +25,7 @@ find_ip() {
   local fp ip iface net tmp
   fp=$(fingerprint)
   [ -n "$fp" ] || die "no saved fingerprint for \"worker\" in ~/.ssh/known_hosts; set WORKER_FP=SHA256:..."
+  case "$fp" in SHA256:*) ;; *) die "fingerprint \"$fp\" does not start with SHA256:; fix WORKER_FP or the \"worker\" line in ~/.ssh/known_hosts" ;; esac
   ip=$(current || true)
   # 1) the IP we already use
   if [ -n "$ip" ] && [ "$(ssh-keyscan -T 2 -t ed25519 "$ip" 2>/dev/null | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')" = "$fp" ]; then
