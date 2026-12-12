@@ -1,0 +1,11 @@
+{
+  "name": "mac-linux-worker",
+  "description": "Set up and use a spare Linux laptop as a worker for a Mac: rrun jobs, rstat, wtunnel, command centre.",
+  "author": {
+    "name": "Muhammad-Arslan-Ahmad"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/Muhammad-Arslan-Ahmad/mac-linux-worker",
+  "homepage": "https://github.com/Muhammad-Arslan-Ahmad/mac-linux-worker",
+  "keywords": ["worker", "ssh", "remote-build", "macos", "ubuntu", "tmux"]
+}
