@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # install.sh: set up the Mac side. Safe to run twice.
-#   - links rstat, rrun, wprobe, wdash, worker-ip, wtunnel and worker-status.sh into ~/bin (they stay in this repo, so a git pull updates them)
+#   - links rstat, rrun, wprobe, wdash, command-centre, worker-ip, wtunnel and worker-status.sh into ~/bin (they stay in this repo, so a git pull updates them)
 #   - puts ~/bin on PATH in ~/.zshrc
 #   - adds the start-of-session check and permission rules to ~/.claude/settings.json (backup first)
 # Usage: bash mac/install.sh            read-only commands (rstat, rrun ls/log/wait, wtunnel status) run without
@@ -13,7 +13,7 @@ TRUST=0
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$HOME/bin" "$HOME/.claude"
 
-for t in rstat rrun wprobe wdash worker-ip wtunnel worker-status.sh; do
+for t in rstat rrun wprobe wdash command-centre worker-ip wtunnel worker-status.sh; do
   chmod +x "$REPO/bin/$t"
   if [ -e "$HOME/bin/$t" ] && [ ! -L "$HOME/bin/$t" ]; then
     mv "$HOME/bin/$t" "$HOME/bin/$t.before-mac-linux-worker"; echo "kept your old ~/bin/$t as ~/bin/$t.before-mac-linux-worker"
@@ -23,6 +23,7 @@ done
 echo "linked tools into ~/bin"
 
 if ! grep -qs 'HOME/bin' "$HOME/.zshrc"; then
+  # shellcheck disable=SC2016  # $HOME and $PATH must stay literal in ~/.zshrc
   printf '\n# worker tools (mac-linux-worker)\nexport PATH="$HOME/bin:$PATH"\n' >> "$HOME/.zshrc"
   echo "added ~/bin to PATH in ~/.zshrc (new terminals pick it up)"
 fi
@@ -54,4 +55,4 @@ with open(tmp, "w") as f:
 os.replace(tmp, path)
 print("updated", path)
 EOF_PY
-echo done
+echo "done"

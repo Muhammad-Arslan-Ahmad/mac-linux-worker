@@ -1,0 +1,40 @@
+name: Bug report
+description: Something does not work as the README says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please remove machine names, IP addresses, usernames and anything private
+        from what you paste. Security problems go to the Security tab, not here.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `rrun --version`
+      placeholder: rrun 1.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: tool
+    attributes:
+      label: Which part?
+      options: [rrun, rstat / wprobe, wdash, wtunnel, worker-ip, mac/install.sh or get.sh, worker/worker-setup.sh, README / docs, other]
+    validations:
+      required: true
+  - type: textarea
+    id: machines
+    attributes:
+      label: Machines
+      description: Mac model and macOS version; worker's Linux distribution and version.
+      placeholder: "Mac: MacBook Air M2, macOS 15.2. Worker: Ubuntu 24.04"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you did, what you expected, what happened
+      description: The exact command and its full output (with private details removed).
+      render: text
+    validations:
+      required: true
