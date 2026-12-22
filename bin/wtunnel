@@ -6,9 +6,14 @@
 #   wtunnel start        start it again
 #   wtunnel uninstall    remove the login agent
 #   wtunnel run          run in the foreground (what the login agent runs; Ctrl-C stops)
+#   wtunnel --version    print the version
 # Ports come from ~/.config/mac-linux-worker/tunnel.conf, for example:  PORTS="8081 54321 54322 54324"
 # Each port is bound to 127.0.0.1 only, so nothing is opened to the network.
 set -euo pipefail
+if [ "${1:-}" = "--version" ]; then
+  _d=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
+  echo "wtunnel $(cat "$_d/../VERSION" "$_d/VERSION" 2>/dev/null | head -1 || true)"; exit 0
+fi
 HOST="${RHOST:-worker}"
 CONF="$HOME/.config/mac-linux-worker/tunnel.conf"
 LABEL="com.mac-linux-worker.wtunnel"
@@ -22,19 +27,24 @@ die() { echo "wtunnel: $*" >&2; exit 1; }
 
 ports() {
   PORTS=""
-  [ -f "$CONF" ] && . "$CONF"
+  # shellcheck source=/dev/null
+  if [ -f "$CONF" ]; then . "$CONF"; fi
   [ -n "$PORTS" ] || die "no ports configured. Put a line like PORTS=\"8081 54321\" in $CONF"
-  for p in $PORTS; do [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -ge 1024 ] && [ "$p" -le 65535 ] || die "bad port: $p"; done
+  for p in $PORTS; do
+    if ! [[ "$p" =~ ^[0-9]+$ ]] || [ "$p" -lt 1024 ] || [ "$p" -gt 65535 ]; then die "bad port: $p (use 1024-65535)"; fi
+  done
   echo "$PORTS"
 }
 
 run() {
-  local args=() p
-  for p in $(ports); do args+=(-L "127.0.0.1:$p:127.0.0.1:$p"); done
+  local args=() p list
+  # ports() runs in a subshell here, so its die() would not stop us: check the result explicitly.
+  list=$(ports) || exit 1
+  for p in $list; do args+=(-L "127.0.0.1:$p:127.0.0.1:$p"); done
   while true; do
     if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 1000000 ]; then tail -n 200 "$LOG" > "$LOG.tmp" && cat "$LOG.tmp" > "$LOG" && rm -f "$LOG.tmp"; fi
     echo "$(date '+%F %T') connecting to $HOST for ports: $(ports)"
-    /usr/bin/ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=10 \
+    ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=10 \
       -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=no -o ControlPath=none -o GatewayPorts=no \
       "${args[@]}" "$HOST" || true
     echo "$(date '+%F %T') tunnel closed (worker asleep, Wi-Fi change or a port already in use here); retrying in 5 s"
@@ -48,8 +58,9 @@ status() {
   else
     echo "login agent: not loaded (wtunnel install / wtunnel start)"
   fi
-  local p who
-  for p in $(ports); do
+  local p who list
+  list=$(ports) || exit 1
+  for p in $list; do
     who=$(lsof -nP -iTCP:"$p" -sTCP:LISTEN 2>/dev/null | awk 'NR==2 {print $1}' || true)
     if [ "$who" = "ssh" ]; then echo "  localhost:$p  -> worker:$p   ok"
     elif [ -n "$who" ]; then echo "  localhost:$p  taken by $who on this Mac (the tunnel waits until it is free)"
@@ -61,16 +72,20 @@ status() {
 xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 
 write_plist() {
-  [[ "$HOST" =~ ^[A-Za-z0-9._@-]+$ ]] && [[ "$HOST" != -* ]] || die "bad worker host name: $HOST"
+  if ! [[ "$HOST" =~ ^[A-Za-z0-9._@-]+$ ]] || [[ "$HOST" == -* ]]; then die "bad worker host name: $HOST"; fi
   mkdir -p "$(dirname "$PLIST")" "$(dirname "$LOG")" "$(dirname "$AGENT_COPY")"
   install -m 755 "$SELF" "$AGENT_COPY"
+  _v="$(dirname "$SELF")/../VERSION"; if [ -f "$_v" ]; then install -m 644 "$_v" "$(dirname "$AGENT_COPY")/VERSION"; fi
   cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key><array><string>/bin/bash</string><string>$(xml "$AGENT_COPY")</string><string>run</string></array>
-  <key>EnvironmentVariables</key><dict><key>RHOST</key><string>$(xml "$HOST")</string></dict>
+  <key>EnvironmentVariables</key><dict>
+    <key>RHOST</key><string>$(xml "$HOST")</string>
+    <key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>

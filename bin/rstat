@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # rstat: live CPU, RAM, swap and disk facts for this machine and the worker, side by side.
 # Usage: rstat          (worker ssh alias comes from $RHOST, default "worker")
+if [ "${1:-}" = "--version" ]; then
+  _d=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
+  echo "rstat $(cat "$_d/../VERSION" "$_d/VERSION" 2>/dev/null | head -1 || true)"; exit 0
+fi
 HOST="${RHOST:-worker}"
 PROBE="$(dirname "$(readlink "$0" 2>/dev/null || echo "$0")")/wprobe"
 [ -f "$PROBE" ] || PROBE="$HOME/bin/wprobe"

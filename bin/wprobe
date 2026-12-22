@@ -3,6 +3,10 @@
 # Works on macOS and Linux. rstat and wdash run it locally and, through ssh, on the worker.
 # Takes about one second (it samples CPU use over 1 s).
 set -u
+if [ "${1:-}" = "--version" ]; then
+  _d=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
+  echo "wprobe $(cat "$_d/../VERSION" "$_d/VERSION" 2>/dev/null | head -1 || true)"; exit 0
+fi
 kv() { printf '%s=%s ' "$1" "$2"; }
 
 if [ "$(uname -s)" = Darwin ]; then

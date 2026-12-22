@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: ShellCheck
+        run: |
+          shellcheck --version
+          shellcheck -x bin/rrun bin/rstat bin/wprobe bin/worker-ip bin/wtunnel bin/worker-status.sh \
+            worker/worker-setup.sh mac/install.sh mac/get.sh tests/helpers.bash
+      - name: Python (command centre) compiles on the oldest supported Python
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src python:3.9-slim python -c "import ast,glob; [ast.parse(open(f).read(), f) for f in ['bin/wdash','bin/command-centre'] + glob.glob('lib/**/*.py', recursive=True)]"
+      - name: Images are well-formed
+        run: |
+          for f in docs/img/*.svg; do python3 -c "import sys, xml.dom.minidom; xml.dom.minidom.parse(sys.argv[1])" "$f"; done
+      - name: The README checksum matches worker/worker-setup.sh at the tag it names
+        run: |
+          tag=$(grep -o 'mac-linux-worker/v[0-9.]*/worker/worker-setup.sh' README.md | head -1 | cut -d/ -f2)
+          want=$(grep -o '[0-9a-f]\{64\}  worker-setup.sh' README.md | cut -d' ' -f1)
+          git fetch --quiet --depth=1 origin "refs/tags/$tag:refs/tags/$tag" || { echo "tag $tag not found"; exit 1; }
+          have=$(git show "$tag:worker/worker-setup.sh" | sha256sum | cut -d' ' -f1)
+          echo "README names $tag, checksum $want; the file at $tag hashes to $have"
+          [ "$want" = "$have" ]
+
+  test-linux:
+    name: Tests (Linux, with a test worker)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Bats
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats >/dev/null && bats --version
+      - name: Run the tests
+        run: bats tests/
+
+  test-macos:
+    name: Tests (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      WORKER_TESTS: "0"   # macOS runners have no Docker; the Mac-side tools are still tested
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Bats
+        run: brew install bats-core && bats --version
+      - name: Run the tests
+        run: bats tests/

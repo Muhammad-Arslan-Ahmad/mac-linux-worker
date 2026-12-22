@@ -1,0 +1,50 @@
+name: Release
+
+# Publishes a GitHub Release for a version tag (v1.2.3), with the notes from CHANGELOG.md
+# and the worker setup script plus its SHA-256. Run it by pushing the tag, or by hand for an
+# existing tag (Actions > Release > Run workflow).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish, for example v1.0.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          persist-credentials: false
+      - name: Notes, script and checksum
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version tag: $TAG"; exit 1; }
+          ver="${TAG#v}"
+          # The section of CHANGELOG.md for this version, without its heading.
+          awk -v v="$ver" '/^## \[/{p = index($0, "[" v "]") > 0; next} p' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Release $TAG." > notes.md
+          mkdir dist && cp worker/worker-setup.sh dist/
+          (cd dist && sha256sum worker-setup.sh > SHA256SUMS)
+          printf '\n**worker-setup.sh SHA-256:** `%s`\n' "$(cut -d' ' -f1 dist/SHA256SUMS)" >> notes.md
+          cat notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file notes.md
+            gh release upload "$TAG" dist/worker-setup.sh dist/SHA256SUMS --clobber
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag dist/worker-setup.sh dist/SHA256SUMS
+          fi

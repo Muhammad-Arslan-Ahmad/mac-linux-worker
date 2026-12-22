@@ -1,0 +1,2 @@
+# Sourcing /etc/os-release (a system file) is intended; ShellCheck cannot read it at lint time.
+disable=SC1091

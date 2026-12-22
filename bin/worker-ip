@@ -4,12 +4,17 @@
 #   worker-ip find       only print the worker's current IP
 #   worker-ip set IP     point the "worker" entry at IP and test it
 #   worker-ip show       print the IP the "worker" entry uses now
+#   worker-ip --version  print the version
 # The worker is recognised by its SSH host key fingerprint (saved in ~/.ssh/known_hosts under the
 # name "worker", because the config uses HostKeyAlias worker), so a new IP never needs a new key check.
 # Override the fingerprint with WORKER_FP=SHA256:... if known_hosts has no "worker" line.
 # The scan only finds the address; the real login still checks the worker's key against known_hosts,
 # so keep StrictHostKeyChecking on (the default) and a look-alike machine can only cause a failed login.
 set -euo pipefail
+if [ "${1:-}" = "--version" ]; then
+  _d=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
+  echo "worker-ip $(cat "$_d/../VERSION" "$_d/VERSION" 2>/dev/null | head -1 || true)"; exit 0
+fi
 CONFIG="${WORKER_SSH_CONFIG:-$HOME/.ssh/config}"
 die() { echo "worker-ip: $*" >&2; exit 1; }
 
