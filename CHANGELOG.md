@@ -6,6 +6,9 @@ The worker setup script's SHA-256 for each release is in the release notes and i
 ## [1.1.0] - unreleased
 
 ### Added
+- **Claude Code plugin** with the `worker` skill (`/plugin marketplace add Muhammad-Arslan-Ahmad/mac-linux-worker`,
+  then `/plugin install mac-linux-worker@mac-linux-worker`): everything an AI needs to set up and use the worker.
+- A short front-page README; the full setup moved to `docs/SETUP.md` and the security model to `docs/security.md`.
 - **Command centre** (`command-centre`, also opened by `wdash`): one local page for what is running, stuck,
   done and what needs you, per project, from a JSON config; plus a redesigned Resources tab. See
   `docs/command-centre.md`.

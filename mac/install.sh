@@ -6,7 +6,7 @@
 # Usage: bash mac/install.sh            read-only commands (rstat, rrun ls/log/wait, wtunnel status) run without
 #                                       a prompt; Claude still asks before it starts a job or runs ssh on the worker
 #        bash mac/install.sh --trust    also let Claude start rrun jobs (any command, on the worker) without asking
-# It does not touch ~/.ssh: the README's Mac step 2 adds the "worker" entry to ~/.ssh/config.
+# It does not touch ~/.ssh: docs/SETUP.md, Mac step 10 adds the "worker" entry to ~/.ssh/config.
 set -euo pipefail
 TRUST=0
 [ "${1:-}" = "--trust" ] && TRUST=1

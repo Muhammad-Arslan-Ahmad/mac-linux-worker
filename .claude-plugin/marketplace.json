@@ -1,0 +1,15 @@
+{
+  "name": "mac-linux-worker",
+  "owner": {
+    "name": "Muhammad-Arslan-Ahmad",
+    "url": "https://github.com/Muhammad-Arslan-Ahmad"
+  },
+  "description": "Use a spare Linux laptop as a worker for heavy jobs started from a Mac.",
+  "plugins": [
+    {
+      "name": "mac-linux-worker",
+      "source": "./plugin",
+      "description": "A skill that sets up and uses a Linux worker laptop for a Mac: builds, tests and Docker services run there."
+    }
+  ]
+}

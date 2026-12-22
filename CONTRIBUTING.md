@@ -26,7 +26,7 @@ WORKER_TESTS=0 bats tests/       # only the tests that need no container
 - Validate every value that reaches a remote shell, a file path, `awk`/`sed`, or a launchd plist.
 - Bind anything that listens to `127.0.0.1`.
 - Add or update a test for each change in behaviour, and a line in `CHANGELOG.md`.
-- A change to `worker/worker-setup.sh` needs a new release: the README pins its checksum at a tag.
+- A change to `worker/worker-setup.sh` needs a new release: docs/SETUP.md pins its checksum at a tag.
 - No personal data in commits, screenshots or examples: use `mac`, `worker`, `example.com` and the
   documentation address range `192.0.2.0/24`.
 

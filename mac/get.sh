@@ -2,7 +2,7 @@
 # get.sh: one-line install of the Mac side, from a fixed release.
 #   curl -fsSL https://raw.githubusercontent.com/Muhammad-Arslan-Ahmad/mac-linux-worker/main/mac/get.sh | bash
 #   ... | bash -s -- --version v1.1.0      install a given release (default: the newest release)
-#   ... | bash -s -- --trust               pass --trust on to install.sh (see the README, Security)
+#   ... | bash -s -- --trust               pass --trust on to install.sh (see docs/security.md)
 # It clones the release into ~/.local/share/mac-linux-worker/<version>, points
 # ~/.local/share/mac-linux-worker/current at it, and runs mac/install.sh from there.
 # Nothing else is downloaded or run. Read it first: it is short.
@@ -21,7 +21,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ "$(uname -s)" = Darwin ] || die "this installs the Mac side; on the worker use worker/worker-setup.sh (see the README)"
+[ "$(uname -s)" = Darwin ] || die "this installs the Mac side; on the worker use worker/worker-setup.sh (see docs/SETUP.md)"
 command -v git >/dev/null || die "git is missing: run  xcode-select --install  and try again"
 command -v python3 >/dev/null || die "python3 is missing: run  xcode-select --install  and try again"
 
@@ -41,5 +41,5 @@ ln -sfn "$DEST/$VERSION" "$DEST/current"
 echo "installed $VERSION in $DEST/$VERSION"
 bash "$DEST/current/mac/install.sh" ${PASS[@]+"${PASS[@]}"}
 echo
-echo "Next: README, Setup, Part 2 (the worker) and Part 3 (connect the Mac)."
-echo "  https://github.com/$REPO#setup-step-by-step"
+echo "Next: docs/SETUP.md, Part 2 (the worker) and Part 3 (connect the Mac)."
+echo "  https://github.com/$REPO/blob/main/docs/SETUP.md"
