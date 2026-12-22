@@ -38,6 +38,7 @@ def _agent(now, aid, kind, desc, model, state, started_ago, last_ago, doing, tok
         "agent_type": None if kind == "lead" else atype, "model": model, "model_family": model,
         "state": state, "started_at": _iso(now - started_ago), "last_activity_at": _iso(now - last_ago),
         "finished_at": _iso(now - finished_ago) if finished_ago is not None else None,
+        "stopped_at": _iso(now - last_ago) if state == "stopped" else None,
         "runtime_s": int(started_ago - (finished_ago if finished_ago is not None else 0)),
         "now_doing": doing,
         "tokens": {"input": inp, "cache_write": cw, "cache_read": cr, "output": out},
@@ -58,6 +59,7 @@ def _web(now):
         _agent(now, "agent-d4e5f6", "subagent", "Cart API client (resumed)", "sonnet", "running", 5400, 40, "npm test", (900, 30000, 700000, 6500)),
         _agent(now, "agent-0a9b8c", "subagent", "Visual check runner", "sonnet", "waiting", 2100, 300, "Waiting on background job web-e2e-1", (500, 12000, 300000, 2100)),
         _agent(now, "agent-77aa11", "subagent", "Settings page builder", "sonnet", "idle", 3900, 22 * 60, "Edit src/settings/Page.tsx", (700, 20000, 500000, 3000)),
+        _agent(now, "agent-88bb44", "subagent", "Profile page builder", "sonnet", "stopped", 4800, 2400, "Bash npm run build", (600, 15000, 400000, 2500)),
         _agent(now, "agent-55cc22", "subagent", "Icon set importer", "haiku", "finished", 3000, 1500, None, (300, 5000, 90000, 900), finished_ago=1500),
         _agent(now, "agent-66dd33", "subagent", "Login page builder", "sonnet", "finished", 7000, 3600, None, (800, 25000, 600000, 4200), finished_ago=3600),
     ]
