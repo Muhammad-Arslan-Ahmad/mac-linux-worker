@@ -408,6 +408,45 @@ class AgentsTests(AgentFixture):
 
 
 # ---------------------------------------------------------------------------------------------------- other sources
+    def _killed_sub(self, sid, name, extra=None):
+        p = self.sub(sid, name, 30 * 60)
+        kill = "Exit code 137\n[Request interrupted] SECRET-KILL-TEXT: killed while Claude Code was shutting down"
+        lines = [tool_result(self.n - 29 * 60, self.other, kill)] + (extra or [])
+        with open(p, "a") as f:
+            f.write("\n".join(lines) + "\n")
+        return p
+
+    def test_agent_killed_by_restart_is_stopped_until_new_lines_follow(self):
+        self.lead("lead1", self.repo)
+        self._killed_sub("lead1", "agent-killed")
+        self._killed_sub("lead1", "agent-back", [assistant(self.n - 60, self.other, "later", [tool_use("Read", file_path="/x")])])
+        blk = self.poll()
+        by = {i["id"]: i for i in blk["items"]}
+        self.assertEqual(by["agent-killed"]["state"], "stopped")
+        self.assertEqual(by["agent-killed"]["stopped_at"], agents.iso(self.n - 29 * 60))
+        self.assertIsNotNone(by["agent-killed"]["now_doing"])
+        self.assertNotEqual(by["agent-back"]["state"], "stopped")
+        self.assertIsNone(by["agent-back"]["stopped_at"])
+        self.assertNotIn("SECRET-KILL-TEXT", json.dumps(blk, default=str))
+
+    def test_resumed_session_lists_each_subagent_once_and_hides_old_lead(self):
+        self.lead("old", self.repo)
+        self.lead("new", self.repo)
+        for sid in ("old", "new"):
+            self.sub(sid, "agent-one", 60)
+            self.sub(sid, "agent-two", 60)
+        self.sub("old", "agent-only-old", 60)
+        old_t, new_t = self.n - 3000, self.n - 10
+        os.utime(os.path.join(self.sessions, "old.jsonl"), (old_t, old_t))
+        os.utime(os.path.join(self.sessions, "new.jsonl"), (new_t, new_t))
+        items = self.poll()["items"]
+        ids = [i["id"] for i in items]
+        self.assertEqual(sorted(i for i in ids if i.startswith("agent-")), ["agent-one", "agent-only-old", "agent-two"])
+        self.assertEqual([i["session"] for i in items if i["id"] == "agent-one"], ["new"])
+        self.assertIn("lead:new", ids)
+        self.assertNotIn("lead:old", ids)
+
+
 class SourceTests(TempCase):
     def test_github(self):
         self.stubs()
@@ -575,6 +614,15 @@ class ModelTests(TempCase):
         self.assertEqual(ids, ["agent-idle:agent-1"])
         self.assertTrue(any("went idle" in e["text"] for e in st.snapshot(self.now)["timeline"]))
 
+    def test_stopped_agent_raises_no_idle_alert_and_logs_event(self):
+        st = self.state()
+        a = {"id": "agent-1", "state": "running", "description": "Builder", "_last": self.now}
+        st.set_block("c", "agents", {"status": "ok", "items": [a]}, self.now)
+        st.set_block("c", "agents", {"status": "ok", "items": [dict(a, state="stopped", _last=self.now - 1200)]}, self.now)
+        snap = st.snapshot(self.now)
+        self.assertEqual(snap["projects"][0]["alerts"], [])
+        self.assertTrue(any("stopped when Claude Code restarted" in e["text"] for e in snap["timeline"]))
+
     def test_building_and_reviews_join(self):
         st = self.state()
         st.set_block("c", "worktrees", {"status": "ok", "items": [{"name": "w1", "branch": "feat/phone", "dirty": 0, "last_commit_age_s": 600},
@@ -702,7 +750,7 @@ class ServerTests(AgentFixture):
         self.assertTrue(s["demo"])
         self.assertEqual({"version", "generated_at", "demo", "machines", "alerts", "projects", "timeline"} - set(s), set())
         p = s["projects"][0]
-        self.assertEqual({a["state"] for a in p["agents"]["items"]}, {"running", "waiting", "idle", "finished"})
+        self.assertEqual({a["state"] for a in p["agents"]["items"]}, {"running", "waiting", "idle", "stopped", "finished"})
         self.assertIn("failed", {j["result"] for j in p["jobs"]["items"]})
         self.assertIn("CONFLICTING", {x["mergeable"] for x in p["prs"]["items"]})
         self.assertTrue(p["needs_you"]["items"])
@@ -863,3 +911,11 @@ class ReviewFixAgentTests(AgentFixture):
             fs._assistant({}, {"id": "m%d" % i, "model": "claude-sonnet-4-6", "usage": {"input_tokens": 1}}, [], fx.n)
         self.assertEqual(len(fs.msgs), 3)
         self.assertEqual(fs.tokens()["input"], 10)
+
+
+class LoadingStateTest(unittest.TestCase):
+    def test_a_block_not_read_yet_shows_loading_not_unavailable(self):
+        from command_centre import model, config
+        p = config.parse_project("web", {"name": "Web"})
+        st = model.State([p], state_dir=tempfile.mkdtemp())
+        self.assertEqual(st.snapshot()["projects"][0]["agents"]["status"], "loading")

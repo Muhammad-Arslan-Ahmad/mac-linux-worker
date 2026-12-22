@@ -211,6 +211,8 @@ class State(object):
                         out.append("Agent %s finished." % who)
                     elif i["state"] == "idle":
                         out.append("Agent %s went idle." % who)
+                    elif i["state"] == "stopped":
+                        out.append("Agent %s stopped when Claude Code restarted." % who)
                     # running <-> waiting flips every few minutes while an agent works; only a real
                     # comeback (from finished or idle) is worth a line on the timeline.
                     elif i["state"] == "running" and o["state"] == "finished":
@@ -347,7 +349,7 @@ class State(object):
         else:
             blocks = {}
             for n in BLOCKS:
-                b = bl.get(n) or empty_block()
+                b = bl.get(n) or empty_block("loading")  # not read yet: the first read of big transcript folders can take minutes
                 blocks[n] = _strip(b)
                 if n == "agents":
                     for k, v in _agents_extra().items():

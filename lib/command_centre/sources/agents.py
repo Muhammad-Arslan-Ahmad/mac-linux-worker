@@ -19,6 +19,7 @@ BG_TOOLS = {"Bash", "Agent", "Task"}
 ALWAYS_BG = {"Monitor", "ScheduleWakeup"}
 BG_TEXT = re.compile(r"(?i)((running|launched|started|continues? running|moved|sent) (in|to) (the )?background|async agent launched|"
                      r"running in background)")
+KILL_TEXT = re.compile(r"(?i)claude code was shutting down")
 FAMILIES = ("opus", "sonnet", "haiku")
 
 
@@ -63,6 +64,7 @@ class FileState(object):
         self.tool_names = OrderedDict()  # tool_use id -> tool name (bounded)
         self.pending_bg = False
         self.now_doing = None
+        self.stopped_ts = None  # time of a trailing "killed while Claude Code was shutting down" result
 
     def update(self):
         try:
@@ -101,10 +103,12 @@ class FileState(object):
             return
         typ = obj.get("type")
         content = msg.get("content")
+        if typ in ("assistant", "user"):
+            self.stopped_ts = None
         if typ == "assistant":
             self._assistant(obj, msg, content, ts)
         elif typ == "user":
-            self._user(content)
+            self._user(content, ts)
 
     def _assistant(self, obj, msg, content, ts):
         model = msg.get("model")
@@ -136,7 +140,7 @@ class FileState(object):
                 self.now_doing = sanitize.now_doing(name, inp, self.repo_path)
                 self.pending_bg = bool(name in ALWAYS_BG or (name in BG_TOOLS and inp.get("run_in_background") is True))
 
-    def _user(self, content):
+    def _user(self, content, ts=None):
         if isinstance(content, str):
             self.pending_bg = False
             return
@@ -148,6 +152,8 @@ class FileState(object):
                 continue
             if b.get("type") == "tool_result":
                 has_result = True
+                if ts is not None and KILL_TEXT.search(_result_text(b.get("content"))):
+                    self.stopped_ts = ts
                 if self.tool_names.get(b.get("tool_use_id")) in BG_TOOLS and BG_TEXT.search(_result_text(b.get("content"))):
                     self.pending_bg = True
             elif b.get("type") == "text" and not has_result:
@@ -176,6 +182,8 @@ def agent_state(fs, meta, meta_mtime, now, idle_minutes, file_mtime):
     last = fs.last_ts if fs.last_ts is not None else file_mtime
     if meta.get("finished") is True and meta_mtime is not None and last <= meta_mtime + 5:
         return "finished"
+    if fs.stopped_ts is not None:
+        return "stopped"
     if fs.pending_bg:
         return "waiting"
     if now - last > idle_minutes * 60:
@@ -198,6 +206,28 @@ class AgentsSource(object):
         fs.update()
         return fs
 
+    @staticmethod
+    def _resumed(dirs):
+        """A resumed lead session gets a new id, a new transcript and byte-identical copies of the old subagent files.
+        Rule: each subagent file name is owned by the session whose lead transcript was modified last, and a session
+        is superseded (hidden) when a newer session in the same folder shares at least one subagent file name."""
+        sess = {}
+        for d in dirs:
+            for f in glob.glob(os.path.join(d, "*", "subagents", "agent-*.jsonl")):
+                sid = os.path.basename(os.path.dirname(os.path.dirname(f)))
+                try:
+                    top_m = os.path.getmtime(os.path.join(d, sid + ".jsonl"))
+                except OSError:
+                    top_m = 0
+                sess.setdefault((d, sid), (top_m, set()))[1].add(os.path.basename(f))
+        owner = {}
+        for key in sorted(sess, key=lambda k: (sess[k][0], k)):
+            for name in sess[key][1]:
+                owner[name] = key
+        superseded = set(k for k in sess if any(o[0] == k[0] and sess[o][0] > sess[k][0] and sess[o][1] & sess[k][1]
+                                                for o in sess))
+        return owner, superseded
+
     def poll(self, now=None):
         p = self.project
         if not self.configured():
@@ -208,6 +238,7 @@ class AgentsSource(object):
         if not dirs:
             return unavailable(model_share_today={f: 0.0 for f in FAMILIES + ("other",)}, top_cost=[])
         items, seen = [], set()
+        owner, superseded = self._resumed(dirs)
         today = time.strftime("%Y-%m-%d", time.localtime(now))
         share = {f: 0.0 for f in FAMILIES + ("other",)}
         for d in dirs:
@@ -218,6 +249,8 @@ class AgentsSource(object):
                 top = os.path.join(d, sid + ".jsonl")
                 subs = []
                 for sp in glob.glob(os.path.join(d, sid, "subagents", "agent-*.jsonl")):
+                    if owner.get(os.path.basename(sp)) != (d, sid):
+                        continue
                     try:
                         if os.path.getmtime(sp) >= cutoff:
                             subs.append(sp)
@@ -238,7 +271,7 @@ class AgentsSource(object):
                     lead_fs = self._fs(top)
                 if not (allowed or (lead_fs is not None and lead_fs.member_cwd)):
                     continue
-                if lead_recent:
+                if lead_recent and (d, sid) not in superseded:
                     items.append(self._item("lead", sid, lead_fs, {}, None, top_m, now, sid))
                 for sp in sorted(subs):
                     sfs = self._fs(sp)
@@ -259,7 +292,7 @@ class AgentsSource(object):
                 del self.files[path]
         total = sum(share.values())
         shares = {k: round(v / total, 3) if total else 0.0 for k, v in share.items()}
-        order = {"running": 0, "waiting": 1, "idle": 2, "finished": 3}
+        order = {"running": 0, "waiting": 1, "idle": 2, "stopped": 3, "finished": 4}
         items.sort(key=lambda i: (order[i["state"]], -(i["_last"] or 0)))
         top = sorted(items, key=lambda i: -i["relative_cost"])[:3]
         return block("ok", items, model_share_today=shares,
@@ -287,6 +320,7 @@ class AgentsSource(object):
             "state": state,
             "started_at": iso(first), "last_activity_at": iso(last),
             "finished_at": iso(last) if state == "finished" else None,
+            "stopped_at": iso(fs.stopped_ts) if state == "stopped" else None,
             "runtime_s": max(0, int(end - first)),
             "now_doing": None if state == "finished" else fs.now_doing,
             "tokens": tok, "relative_cost": rel,
