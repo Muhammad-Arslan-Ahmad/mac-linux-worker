@@ -2,7 +2,7 @@
 
 This is the contract between the server (`lib/command_centre/`), the page (`page.py`) and `--demo`
 (`demo.py`). Every field is always present; a source that could not be read sets its block's `status`
-to `"unavailable"` (or `"not_configured"` when the project's config leaves it out) and `items` to `[]`.
+to `"unavailable"` (or `"not_configured"` when the project's config leaves it out), and a block that has not been read yet since the server started has `"status": "loading"` and `items` to `[]`.
 Times are ISO 8601 strings with a time zone; durations are whole seconds.
 
 ```jsonc
@@ -47,8 +47,9 @@ Times are ISO 8601 strings with a time zone; durations are whole seconds.
           "agent_type": "general-purpose",             // or null
           "model": "sonnet",                           // as written in meta.json / the transcript
           "model_family": "sonnet",                    // "opus" | "sonnet" | "haiku" | "other"
-          "state": "running",                          // "running" | "waiting" | "idle" | "finished"
+          "state": "running",                          // "running" | "waiting" | "idle" | "stopped" | "finished"; "stopped" = killed when Claude Code restarted, will not continue by itself (no idle alert; counts unchanged)
           "started_at": "...", "last_activity_at": "...", "finished_at": null,
+          "stopped_at": null,                          // ISO time of the shutdown kill; only when state is "stopped"
           "runtime_s": 812,
           "now_doing": "Edit src/features/phone/api.ts",   // sanitized; null when unknown
           "tokens": { "input": 1200, "cache_write": 40000, "cache_read": 900000, "output": 8000 },

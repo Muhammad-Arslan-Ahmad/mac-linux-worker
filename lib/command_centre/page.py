@@ -248,7 +248,7 @@ function plural(n,w,pw){return n+' '+(n===1?w:(pw||w+'s'))}
 const LV={critical:['■','Critical'],warning:['▲','Warning'],info:['●','Info']};
 function pill(cls,txt,title){return `<span class="pill p-${esc(cls)}"${title?` title="${esc(title)}"`:''}>${esc(txt)}</span>`}
 function blk(title,b,body,extra){if(b&&b.status==='not_configured')return '';
- return `<section class="card" aria-label="${esc(title)}"><h2>${esc(title)}${extra||''}</h2>${b&&b.status==='unavailable'?'<p class="muted">unavailable</p>':body()}</section>`}
+ return `<section class="card" aria-label="${esc(title)}"><h2>${esc(title)}${extra||''}</h2>${b&&b.status==='unavailable'?'<p class="muted">unavailable</p>':b&&b.status==='loading'?'<p class="muted">loading… (first read can take a few minutes)</p>':body()}</section>`}
 function det(k,sum,body,open){return `<details data-k="${esc(k)}"${open?' data-def="1" open':''}><summary>${sum}</summary>${body}</details>`}
 function pickPr(p){const it=(p.prs&&p.prs.items)||[];return it}
 /* ---- derived ---- */
@@ -291,9 +291,9 @@ function wavesBoard(p){const ws=(p.now&&p.now.waves)||[];const by={};let any=fal
  const upd=p.now&&p.now.waves_updated?`<span class="r muted">Updated ${esc(hm(p.now.waves_updated))}</span>`:'';
  return `<section class="card" aria-label="Waves"><div class="hd">Waves${upd}</div><div class="board" style="grid-template-columns:repeat(${cols.length},minmax(112px,1fr))">${html}</div></section>`}
 /* ---- agents ---- */
-const ORD={running:0,waiting:1,idle:2,finished:3};
+const ORD={running:0,waiting:1,idle:2,stopped:3,finished:4};
 function aRow(a,fin){const m=esc(a.model_family||a.model||'other');
- return `<div class="arow ${esc(a.state)}"><span class="st">${pill(a.state,a.state)}</span><div class="d ell" title="${esc(a.description)}">${esc(a.description)}${a.kind==='lead'?' <span class="muted" style="font-weight:400">(lead)</span>':''}</div>
+ return `<div class="arow ${esc(a.state)}"><span class="st">${pill(a.state,a.state,a.state==='stopped'?'Stopped when Claude Code restarted; it will not continue by itself':'')}</span><div class="d ell" title="${esc(a.description)}">${esc(a.description)}${a.kind==='lead'?' <span class="muted" style="font-weight:400">(lead)</span>':''}</div>
  <div class="meta"><span class="pill p-${m}" title="${esc(a.model)}">${esc(a.model||'?')}</span><span>${dur(a.runtime_s)}</span></div>
  ${fin?'':`<div class="nd mono ell" title="${esc(a.now_doing||'')}">${esc(a.now_doing||'–')}</div>`}</div>`}
 function agentsCard(p){return blk('Agents',p.agents,()=>{const it=(p.agents.items||[]).slice().sort((a,b)=>(ORD[a.state]-ORD[b.state])||((b.runtime_s||0)-(a.runtime_s||0)));

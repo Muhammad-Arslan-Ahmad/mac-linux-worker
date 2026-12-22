@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from command_centre import demo  # noqa: E402
 
 AGENT = {"id": "", "kind": "", "session": "", "description": "", "agent_type": None, "model": "", "model_family": "",
-         "state": "", "started_at": "", "last_activity_at": "", "finished_at": None, "runtime_s": 0,
+         "state": "", "started_at": "", "last_activity_at": "", "finished_at": None, "stopped_at": None, "runtime_s": 0,
          "now_doing": None, "tokens": {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0}, "relative_cost": 0.0}
 MACH = {"status": "", "host": "", "os": "", "cores": 0, "pcores": 0, "cpu_pct": 0, "load": "", "ram_total_mb": 0,
         "ram_available_mb": 0, "ram_used_pct": 0, "swap_total_mb": 0, "swap_used_mb": 0, "swap_used_pct": 0,
@@ -73,7 +73,7 @@ class DemoTest(unittest.TestCase):
 
     def test_every_agent_state(self):
         states = {a["state"] for p in self.s["projects"] for a in p["agents"]["items"]}
-        self.assertEqual(states, {"running", "waiting", "idle", "finished"})
+        self.assertEqual(states, {"running", "waiting", "idle", "stopped", "finished"})
 
     def test_alerts_and_needs_you(self):
         self.assertTrue(self.s["alerts"])
