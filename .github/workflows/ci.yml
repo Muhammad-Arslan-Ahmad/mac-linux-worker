@@ -38,8 +38,14 @@ jobs:
           for f in docs/SETUP.md plugin/skills/worker/references/setup.md; do
             tag=$(grep -o 'mac-linux-worker/v[0-9.]*/worker/worker-setup.sh' "$f" | head -1 | cut -d/ -f2)
             want=$(grep -o '[0-9a-f]\{64\}  worker-setup.sh' "$f" | cut -d' ' -f1)
-            git fetch --quiet --depth=1 origin "refs/tags/$tag:refs/tags/$tag" || { echo "$f: tag $tag not found"; exit 1; }
-            have=$(git show "$tag:worker/worker-setup.sh" | sha256sum | cut -d' ' -f1)
+            if git fetch --quiet --depth=1 origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null; then
+              have=$(git show "$tag:worker/worker-setup.sh" | sha256sum | cut -d' ' -f1)
+            elif [ "$tag" = "v$(cat VERSION)" ]; then
+              # The release this PR prepares is not tagged yet: the pinned checksum must match the file in the PR.
+              have=$(sha256sum worker/worker-setup.sh | cut -d' ' -f1)
+            else
+              echo "$f: tag $tag not found"; exit 1
+            fi
             echo "$f names $tag, checksum $want; the file at $tag hashes to $have"
             [ "$want" = "$have" ] || exit 1
           done

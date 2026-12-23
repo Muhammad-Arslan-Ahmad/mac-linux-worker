@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # install.sh: set up the Mac side. Safe to run twice.
 #   - links rstat, rrun, wprobe, wdash, command-centre, worker-ip, wtunnel and worker-status.sh into ~/bin (they stay in this repo, so a git pull updates them)
+#   - creates ~/.config/mac-linux-worker/machines.conf (WORKERS="worker") if it is missing; add more ssh aliases there
 #   - puts ~/bin on PATH in ~/.zshrc
 #   - adds the start-of-session check and permission rules to ~/.claude/settings.json (backup first)
 # Usage: bash mac/install.sh            read-only commands (rstat, rrun ls/log/wait, wtunnel status) run without
@@ -21,6 +22,13 @@ for t in rstat rrun wprobe wdash command-centre worker-ip wtunnel worker-status.
   ln -sfn "$REPO/bin/$t" "$HOME/bin/$t"
 done
 echo "linked tools into ~/bin"
+
+CONF_DIR="${MLW_CONF_DIR:-$HOME/.config/mac-linux-worker}"
+if [ ! -f "$CONF_DIR/machines.conf" ]; then
+  mkdir -p "$CONF_DIR"
+  printf '# ssh aliases of your workers (each needs a Host block in ~/.ssh/config); the first is the default\nWORKERS="worker"\n' > "$CONF_DIR/machines.conf"
+  echo "created $CONF_DIR/machines.conf (add more workers there, for example WORKERS=\"worker worker2\")"
+fi
 
 if ! grep -qs 'HOME/bin' "$HOME/.zshrc"; then
   # shellcheck disable=SC2016  # $HOME and $PATH must stay literal in ~/.zshrc

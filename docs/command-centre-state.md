@@ -14,15 +14,19 @@ Times are ISO 8601 strings with a time zone; durations are whole seconds.
     "local":  { "status": "ok", "host": "mac", "os": "macOS-13.7.8", "cores": 8, "pcores": 4,
                 "cpu_pct": 37, "load": "2.8/3.1/3.2", "ram_total_mb": 16384, "ram_available_mb": 4886,
                 "ram_used_pct": 70.2, "swap_total_mb": 14336, "swap_used_mb": 12689, "swap_used_pct": 88.5,
-                "mem_pressure": "normal", "disk_free": "278Gi" },
-    "worker": { "status": "ok",            // "ok" | "unreachable"
-                "...": "same fields as local",
-                "battery": { "percent": 72, "status": "Charging", "on_charger": true } },  // null when the worker has no battery
+                "mem_pressure": "normal", "disk_free": "278Gi",
+                "disk_total_gb": 233, "disk_free_gb": 116, "disk_free_pct": 50 },   // disk_* are null when the probe does not report them
+    "worker": { "...": "the first entry of `workers`, kept for compatibility" },
+    "workers": [ { "name": "worker",         // ssh alias from machines.conf, in file order
+                   "status": "ok",           // "ok" | "unreachable"
+                   "...": "same fields as local",
+                   "battery": { "percent": 72, "status": "Charging", "on_charger": true } } ],  // null when the worker has no battery
     "history": { "local":  [ { "t": 1796938311568, "cpu_pct": 37, "ram_used_pct": 70.2 } ],   // last 6 min, one point per 2 s
-                 "worker": [ { "t": 1796938311568, "cpu_pct": 95, "ram_used_pct": 37.3 } ] }
+                 "worker": [ { "t": 1796938311568, "cpu_pct": 95, "ram_used_pct": 37.3 } ],      // = workers[first]
+                 "workers": { "worker": [ { "t": 1796938311568, "cpu_pct": 95, "ram_used_pct": 37.3 } ] } }   // one series per worker name
   },
-  "alerts": [   // machine alerts (all projects)
-    { "id": "worker-battery", "level": "warning", "text": "Worker on battery at 38% and discharging: plug it in.", "since": "..." }
+  "alerts": [   // machine alerts (all projects); ids carry the machine name: <name>-unreachable (critical), <name>-disk (warning under 15% free, critical under 10%), <name>-battery, <name>-not-charging (plugged in, not charging), mac-swap
+    { "id": "worker2-disk", "level": "critical", "text": "worker2 disk 8% free: run rrun prune --on worker2", "since": "..." }
   ],
   "projects": [
     {

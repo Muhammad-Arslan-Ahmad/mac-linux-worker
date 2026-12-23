@@ -7,15 +7,17 @@
 #   wtunnel uninstall    remove the login agent
 #   wtunnel run          run in the foreground (what the login agent runs; Ctrl-C stops)
 #   wtunnel --version    print the version
-# Ports come from ~/.config/mac-linux-worker/tunnel.conf, for example:  PORTS="8081 54321 54322 54324"
-# Each port is bound to 127.0.0.1 only, so nothing is opened to the network.
+# Tunnels come from ~/.config/mac-linux-worker/tunnel.conf, for example:
+#   TUNNELS="worker:8081 worker:54321 worker2:54321=55321"      machine:remote_port[=local_port]
+# (the old  PORTS="8081 54321"  still works: those ports on the default worker, same port here).
+# One ssh per machine; each port is bound to 127.0.0.1 only, so nothing is opened to the network.
 set -euo pipefail
 if [ "${1:-}" = "--version" ]; then
   _d=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
   echo "wtunnel $(cat "$_d/../VERSION" "$_d/VERSION" 2>/dev/null | head -1 || true)"; exit 0
 fi
-HOST="${RHOST:-worker}"
-CONF="$HOME/.config/mac-linux-worker/tunnel.conf"
+CONF_DIR="${MLW_CONF_DIR:-$HOME/.config/mac-linux-worker}"
+CONF="$CONF_DIR/tunnel.conf"
 LABEL="com.mac-linux-worker.wtunnel"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/wtunnel.log"
@@ -25,31 +27,69 @@ AGENT_COPY="$HOME/Library/Application Support/mac-linux-worker/wtunnel"
 SELF="$(cd "$(dirname "$(readlink "$0" 2>/dev/null || echo "$0")")" && pwd)/$(basename "$(readlink "$0" 2>/dev/null || echo "$0")")"
 die() { echo "wtunnel: $*" >&2; exit 1; }
 
-ports() {
-  PORTS=""
+default_worker() {
+  local w="${RHOST:-}" f="$CONF_DIR/machines.conf"
+  # shellcheck disable=SC1090,SC2086
+  if [ -z "$w" ] && [ -f "$f" ]; then w=$( WORKERS=""; . "$f" >/dev/null 2>&1; set -f; set -- $WORKERS; printf '%s' "${1:-}" ); fi
+  echo "${w:-worker}"
+}
+
+# Prints one "machine remote_port local_port" line per tunnel, after checking every part.
+mappings() {
+  local TUNNELS="" PORTS="" specs="" t m rest r l p seen=" "
   # shellcheck source=/dev/null
   if [ -f "$CONF" ]; then . "$CONF"; fi
-  [ -n "$PORTS" ] || die "no ports configured. Put a line like PORTS=\"8081 54321\" in $CONF"
-  for p in $PORTS; do
-    if ! [[ "$p" =~ ^[0-9]+$ ]] || [ "$p" -lt 1024 ] || [ "$p" -gt 65535 ]; then die "bad port: $p (use 1024-65535)"; fi
+  if [ -n "$TUNNELS" ]; then specs=$TUNNELS
+  elif [ -n "$PORTS" ]; then
+    m=$(default_worker)
+    for p in $PORTS; do specs="$specs $m:$p"; done
+  else die "no tunnels configured. Put a line like TUNNELS=\"worker:8081 worker2:54321=55321\" in $CONF"; fi
+  for t in $specs; do
+    [[ "$t" == *:* ]] || die "bad tunnel: $t (use machine:remote_port[=local_port])"
+    m=${t%%:*}; rest=${t#*:}; r=${rest%%=*}; l=$r
+    if [[ "$rest" == *=* ]]; then l=${rest#*=}; fi
+    if ! [[ "$m" =~ ^[A-Za-z0-9._@-]+$ ]] || [[ "$m" == -* ]]; then die "bad worker name: $m"; fi
+    if [ -z "$r" ] || [ -z "$l" ]; then die "bad tunnel: $t (the remote and the local port must not be empty)"; fi
+    for p in $r $l; do
+      if ! [[ "$p" =~ ^[0-9]+$ ]] || [ "$p" -lt 1024 ] || [ "$p" -gt 65535 ]; then die "bad port: $p (use 1024-65535)"; fi
+    done
+    case "$seen" in *" $l "*) die "duplicate local port: $l" ;; esac
+    seen="$seen$l "
+    echo "$m $r $l"
   done
-  echo "$PORTS"
+}
+
+tunnel_loop() {      # one machine: keep one ssh with all its forwards alive; stops its ssh on TERM
+  local m=$1 args=() mm r l sp=""
+  while read -r mm r l; do
+    if [ "$mm" = "$m" ]; then args+=(-L "127.0.0.1:$l:127.0.0.1:$r"); fi
+  done <<<"$LIST"
+  trap 'kill "$sp" 2>/dev/null; exit 0' TERM INT
+  while true; do
+    if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 1000000 ]; then tail -n 200 "$LOG" > "$LOG.tmp" && cat "$LOG.tmp" > "$LOG" && rm -f "$LOG.tmp"; fi
+    echo "$(date '+%F %T') connecting to $m for ports: ${args[*]}"
+    ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=10 \
+      -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=no -o ControlPath=none -o GatewayPorts=no \
+      "${args[@]}" "$m" &
+    sp=$!
+    wait "$sp" || true
+    echo "$(date '+%F %T') tunnel to $m closed (worker asleep, Wi-Fi change or a port already in use here); retrying in 5 s"
+    sleep 5 &
+    sp=$!
+    wait "$sp" || true
+  done
 }
 
 run() {
-  local args=() p list
-  # ports() runs in a subshell here, so its die() would not stop us: check the result explicitly.
-  list=$(ports) || exit 1
-  for p in $list; do args+=(-L "127.0.0.1:$p:127.0.0.1:$p"); done
-  while true; do
-    if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 1000000 ]; then tail -n 200 "$LOG" > "$LOG.tmp" && cat "$LOG.tmp" > "$LOG" && rm -f "$LOG.tmp"; fi
-    echo "$(date '+%F %T') connecting to $HOST for ports: $(ports)"
-    ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=10 \
-      -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=no -o ControlPath=none -o GatewayPorts=no \
-      "${args[@]}" "$HOST" || true
-    echo "$(date '+%F %T') tunnel closed (worker asleep, Wi-Fi change or a port already in use here); retrying in 5 s"
-    sleep 5
+  local m pids=""
+  # mappings() runs in a subshell here, so its die() would not stop us: check the result explicitly.
+  LIST=$(mappings) || exit 1
+  trap 'trap - EXIT TERM INT; if [ -n "$pids" ]; then kill $pids 2>/dev/null || true; fi; wait 2>/dev/null; exit 0' EXIT TERM INT
+  for m in $(printf '%s\n' "$LIST" | awk '{print $1}' | sort -u); do
+    tunnel_loop "$m" &
+    pids="$pids $!"
   done
+  wait
 }
 
 status() {
@@ -58,21 +98,21 @@ status() {
   else
     echo "login agent: not loaded (wtunnel install / wtunnel start)"
   fi
-  local p who list
-  list=$(ports) || exit 1
-  for p in $list; do
-    who=$(lsof -nP -iTCP:"$p" -sTCP:LISTEN 2>/dev/null | awk 'NR==2 {print $1}' || true)
-    if [ "$who" = "ssh" ]; then echo "  localhost:$p  -> worker:$p   ok"
-    elif [ -n "$who" ]; then echo "  localhost:$p  taken by $who on this Mac (the tunnel waits until it is free)"
-    else echo "  localhost:$p  not open"; fi
-  done
+  local m r l who list
+  list=$(mappings) || exit 1
+  while read -r m r l; do
+    who=$(lsof -nP -iTCP:"$l" -sTCP:LISTEN 2>/dev/null | awk 'NR==2 {print $1}' || true)
+    if [ "$who" = "ssh" ]; then echo "  localhost:$l -> $m:$r  ok"
+    elif [ -n "$who" ]; then echo "  localhost:$l -> $m:$r  taken by $who on this Mac (the tunnel waits until it is free)"
+    else echo "  localhost:$l -> $m:$r  not open"; fi
+  done <<<"$list"
   echo "log: $LOG"
 }
 
 xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 
 write_plist() {
-  if ! [[ "$HOST" =~ ^[A-Za-z0-9._@-]+$ ]] || [[ "$HOST" == -* ]]; then die "bad worker host name: $HOST"; fi
+  if [ -n "${RHOST:-}" ] && { ! [[ "$RHOST" =~ ^[A-Za-z0-9._@-]+$ ]] || [[ "$RHOST" == -* ]]; }; then die "bad worker host name: $RHOST"; fi
   mkdir -p "$(dirname "$PLIST")" "$(dirname "$LOG")" "$(dirname "$AGENT_COPY")"
   install -m 755 "$SELF" "$AGENT_COPY"
   _v="$(dirname "$SELF")/../VERSION"; if [ -f "$_v" ]; then install -m 644 "$_v" "$(dirname "$AGENT_COPY")/VERSION"; fi
@@ -83,7 +123,7 @@ write_plist() {
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key><array><string>/bin/bash</string><string>$(xml "$AGENT_COPY")</string><string>run</string></array>
   <key>EnvironmentVariables</key><dict>
-    <key>RHOST</key><string>$(xml "$HOST")</string>
+$(if [ -n "${RHOST:-}" ]; then printf '    <key>RHOST</key><string>%s</string>\n' "$(xml "$RHOST")"; fi)
     <key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <key>RunAtLoad</key><true/>
@@ -97,7 +137,7 @@ EOF
 
 case "${1:-status}" in
   run) run ;;
-  install) ports >/dev/null; write_plist
+  install) mappings >/dev/null; write_plist
     launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
     launchctl bootstrap "gui/$(id -u)" "$PLIST"; sleep 3; status ;;
   start) [ -f "$PLIST" ] || die "not installed: run wtunnel install"
@@ -105,5 +145,5 @@ case "${1:-status}" in
   stop) launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null && echo "stopped" || echo "was not running" ;;
   uninstall) launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true; rm -f "$PLIST" "$AGENT_COPY"; echo "removed the login agent" ;;
   status) status ;;
-  *) sed -n '2,10p' "$SELF" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,12p' "$SELF" | sed 's/^# \{0,1\}//' ;;
 esac

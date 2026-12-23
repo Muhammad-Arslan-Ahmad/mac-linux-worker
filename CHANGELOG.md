@@ -3,6 +3,35 @@
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 The worker setup script's SHA-256 for each release is in the release notes and in `SHA256SUMS`.
 
+## [1.2.0] - unreleased
+
+### Added
+- **Several workers.** List them in `~/.config/mac-linux-worker/machines.conf` (`WORKERS="worker worker2"`; the first is the default).
+  - `rrun run --on NAME|auto`: `auto` picks the reachable worker with the most room (lowest load per core, at least 10% free disk).
+  - A local job registry, so `rrun log|wait|stop|clean|fetch NAME` find the right worker without `--on`.
+  - `rrun ls` lists jobs on every worker; an unreachable worker prints one `UNREACHABLE` line.
+  - `rrun prune [--on NAME|all] [--older HOURS]` removes the project copy of finished jobs.
+  - Jobs live in a folder per Mac (`~/jobs/<mac>/<name>`), so several Macs share a worker; the old layout still works.
+  - `rstat` prints one line per machine and adds `LOW_DISK` below 15% free; `wprobe` reports disk, battery and charger.
+  - `wtunnel` `TUNNELS="worker:8081 worker2:54321=55321"` sets ports per worker (the old `PORTS` still works).
+  - `worker-ip NAME` finds one worker again after an IP change.
+  - The command centre shows a card and a chart line per worker, and alerts for low disk and "plugged in but not charging".
+- **Worker self-maintenance.** An hourly timer (`mlw-maintain.timer`) removes old job copies and, when disk is low, unused Docker cache. Settings: `/etc/mac-linux-worker/maintain.conf`; `maintain.sh --dry-run` shows what it would remove.
+- `smartmontools` on the worker, for disk health (`sudo smartctl -H /dev/<disk>`).
+- Setup guide: "Add another worker", "Choosing a worker", "Keeping workers healthy", "Upgrade an existing worker", and new troubleshooting rows.
+
+### Changed
+- **Safer power.** The worker can sleep again (sleep targets are no longer masked). The closed lid is ignored only on the charger; on battery it suspends. An empty battery now ends in a clean shutdown.
+- The command centre shows the version from `VERSION`.
+- Re-running the worker setup upgrades an existing worker and is safe to repeat.
+
+### Fixed
+- A worker's disk filling up because every job kept a full project copy and Docker caches grew.
+- A hard power-off at an empty battery that forced a manual disk check (fsck) at the next boot.
+- A worker staying offline after a reboot because Wi-Fi connected only after someone logged in; it now connects at boot.
+- A busy worker refusing SSH sessions (`Session open refused by peer`): `MaxSessions` is now 64.
+- Sessions that never cleaned up their jobs: the docs and the skill now say to run `rrun clean NAME` after reading a result.
+
 ## [1.1.0] - unreleased
 
 ### Added
