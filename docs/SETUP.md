@@ -310,6 +310,8 @@ Restart Claude Code. Setup is done.
 | `rrun fetch NAME` | Brings the branch from `-r` back to the Mac: `git diff HEAD...worker-results/NAME`. |
 | `rrun ls` | All jobs on the worker: running, done (with exit code) or stopped. |
 | `rrun stop NAME` / `rrun clean NAME` | Stops a job / deletes its files on the worker. |
+| `rrun run --clean ...` (or `RRUN_AUTOCLEAN=1`) | After the job ends and its `-r` branch is saved, deletes the job's work folder and `wip` ref. The log, exit code and command stay. Off by default. |
+| `rrun gc --older 2h --prefix '^vtd-' [--dry-run]` | Deletes only FINISHED jobs older than the age whose name matches the regex. Both options are required. Root-owned files left by test containers are removed through a throwaway root container (`RRUN_ROOT_IMAGE`, default `alpine:latest`); no images or volumes are touched. |
 | `command-centre` (or `wdash`) | Live command centre on http://127.0.0.1:8765: what is running, stuck, done and what needs you, for each project, plus a Resources tab. See the [command centre guide](command-centre.md). |
 | `wtunnel status` | Which worker ports are open on the Mac (see the next section). |
 | `worker-ip` | Finds the worker again after its IP address changed (see [Troubleshooting](#troubleshooting)). |
