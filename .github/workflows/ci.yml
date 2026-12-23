@@ -61,7 +61,9 @@ jobs:
       - name: Install Bats
         run: sudo apt-get update -qq && sudo apt-get install -y -qq bats >/dev/null && bats --version
       - name: Run the tests
-        run: bats tests/
+        env:
+          BATS_TEST_TIMEOUT: "180"   # a hung test fails by name instead of stalling the job
+        run: bats --tap tests/
 
   test-macos:
     name: Tests (macOS)
@@ -76,4 +78,6 @@ jobs:
       - name: Install Bats
         run: brew install bats-core && bats --version
       - name: Run the tests
-        run: bats tests/
+        env:
+          BATS_TEST_TIMEOUT: "180"   # a hung test fails by name instead of stalling the job
+        run: bats --tap tests/

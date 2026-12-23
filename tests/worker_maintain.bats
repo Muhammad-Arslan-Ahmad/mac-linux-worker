@@ -3,6 +3,11 @@
 
 setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  # maintain.sh runs only on Linux workers (GNU date/find/df, systemd); macOS CI checks the Mac tools.
+  if [ "$(uname -s)" != Linux ] && [ "$BATS_TEST_DESCRIPTION" != "both scripts are valid bash" ] \
+     && [ "$BATS_TEST_DESCRIPTION" != "the copy embedded in worker-setup.sh is byte-identical to maintain.sh" ]; then
+    skip "maintain.sh runs on Linux workers only"
+  fi
   T="$BATS_TEST_TMPDIR/with space"
   export MLW_JOBS_DIR="$T/jobs" MLW_REPOS_DIR="$T/repos" MLW_CONF="$T/none.conf"
   mkdir -p "$MLW_JOBS_DIR" "$MLW_REPOS_DIR" "$T/bin"
