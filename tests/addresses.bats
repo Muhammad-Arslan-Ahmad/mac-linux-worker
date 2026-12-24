@@ -51,7 +51,7 @@ teardown() {
   [ "$status" -eq 0 ]
   [ "$output" = "hello-from-worker" ]
   [ "$(head -1 "$ADDR/worker")" = "127.0.0.1" ]
-  [ "$(stat -f %Lp "$ADDR/worker" 2>/dev/null || stat -c %a "$ADDR/worker")" = "600" ]
+  [ "$(stat -c %a "$ADDR/worker" 2>/dev/null || stat -f %Lp "$ADDR/worker")" = "600" ]
 }
 
 @test "worker-connect with no list uses the HostName of the ssh entry" {
