@@ -74,7 +74,7 @@ stop_worker() {
 # first worker only; the job registry goes to a per-test folder, never to the real ~/.local/state.
 use_tools() {
   export PATH="$STATE/bin:$REPO_ROOT/bin:$PATH"
-  export RHOST=worker RRUN_NS=testmac MLW_STATE_DIR="$BATS_TEST_TMPDIR/state"
+  export RHOST=worker RRUN_NS=testmac MLW_STATE_DIR="$BATS_TEST_TMPDIR/state" MLW_CONF_DIR="$BATS_TEST_TMPDIR/conf"
 }
 
 # Several workers: no RHOST, a per-test machines.conf listing worker and worker2 (pass more names to add some).

@@ -308,10 +308,11 @@ Restart Claude Code. Setup is done.
 
 | Command | What it does |
 |---|---|
-| `rstat` | Live processors, CPU use, load, memory, swap, memory pressure and free disk: one line for the Mac and one per worker (`LOW_DISK` below 15% free). |
+| `rstat` | Live processors, CPU use, load, memory, swap, memory pressure and free disk: one line for the Mac and one per worker (`LOW_DISK` below 15% free). `rstat --wait [--timeout 300] [--on NAME]` blocks until the workers answer (exit 75 on timeout). |
 | `rrun run -n NAME -- COMMAND` | Runs `COMMAND` on a worker in a fresh copy of the current project. Prints the job name. `--on NAME` or `--on auto` picks the worker. |
 | `rrun run -n NAME -r -- COMMAND` | The same, and saves the files the job creates or changes as a Git branch. |
-| `rrun wait NAME` | Waits until the job ends and exits with the job's own exit code. |
+| `rrun wait NAME` | Waits until the job ends and exits with the job's own exit code. Rides out a short drop of the worker (`RRUN_WAIT_GRACE`, 180 s), then exits 75. |
+| `rrun status NAME` | Prints one of `running`, `done exit=N`, `stopped`, `unknown(unreachable)`. Exit 0, or 75 for the last. |
 | `rrun log NAME` / `rrun log NAME -f` | Shows the job's output / follows it live (Ctrl+C stops following, not the job). |
 | `rrun fetch NAME` | Brings the branch from `-r` back to the Mac: `git diff HEAD...worker-results/NAME`. |
 | `rrun ls` | All jobs on every worker: running, done (with exit code) or stopped. |
@@ -319,7 +320,7 @@ Restart Claude Code. Setup is done.
 | `rrun prune` | Deletes the project copy of every finished job older than 24 hours, on all workers. |
 | `command-centre` (or `wdash`) | Live command centre on http://127.0.0.1:8765: what is running, stuck, done and what needs you, for each project, plus a Resources tab. See the [command centre guide](command-centre.md). |
 | `wtunnel status` | Which worker ports are open on the Mac (see the next section). |
-| `worker-ip [NAME]` | Finds the worker again after its IP address changed (see [Troubleshooting](#troubleshooting)). |
+| `worker-ip [NAME]` | Finds the worker again after its IP address changed; `manage`, `refresh`, `set IP`, `show` keep its address list (see [Worker addresses](#worker-addresses)). |
 | `<tool> --version` | Prints the installed version of any of the tools. |
 
 **A typical Node.js job:**
@@ -537,11 +538,12 @@ This Mac has one or more Linux worker laptops for heavy jobs. Use them.
 | What you see | What it means | What to do |
 |---|---|---|
 | `rstat` says `worker UNREACHABLE` | The worker is off, asleep, on another network, or its IP changed | Check it is on and on the same network, then run `worker-ip NAME` (below). |
+| `rrun: worker unreachable: NAME` (exit 75), or `worker-connect: NAME unreachable (tried: ...)` | Worker unreachable after an address change: none of the listed addresses answers | Run `worker-ip NAME` (finds it by its key and puts the address first), or `worker-ip NAME set IP` with the address from `hostname -I` on the worker. If the entry is not managed yet: `worker-ip NAME manage`. See [Worker addresses](#worker-addresses). |
 | A worker stays offline after a reboot | Wi-Fi only connected after someone logged in | Re-run the setup (it fixes this), or on the worker: `sudo nmcli con modify "<wifi>" connection.autoconnect yes connection.permissions ''` (find the name with `nmcli con show`). |
 | A job fails with "No space left on device", or `rstat` shows `LOW_DISK` | The worker's disk is full | `rrun prune --older 0` from the Mac. On the worker, `df -h /` and `docker system df`. If Docker holds the space, `docker builder prune -f`. Never run `docker volume prune` without checking what is in the volumes: databases live there. |
 | The worker stops at `(initramfs)` and says "requires a manual fsck" | It lost power without shutting down | At the worker's keyboard: `fsck -y /dev/<root>` (the device named in the message), repeat until it reports clean, then `exit` (or `reboot -f`). Next time use `sudo poweroff`. |
 | The command centre says "plugged in but not charging" | The charger or its cable is faulty, or the battery is worn | Check the charger and cable; the worker needs power to stay up. |
-| `ssh` says `Session open refused by peer` | The worker allows too few SSH sessions at once | Re-run the setup on the worker (it sets `MaxSessions 64`). |
+| `ssh` says `Session open refused by peer` or `ControlSocket ... already exists` | The worker allows too few SSH sessions at once, or a dropped connection left a dead shared socket | `rrun` and `rstat` now remove a dead shared socket themselves before they connect. For plain `ssh`: `ssh -O exit NAME`. If it persists, re-run the setup on the worker (it sets `MaxSessions 64`). |
 | `ssh worker` asks for a password | The key is not being used | Run `ssh-add --apple-use-keychain ~/.ssh/worker_ed25519`; check the `IdentityFile` line. |
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | The worker was reinstalled, or another machine answers at its address | Do not continue. Compare fingerprints on the worker itself (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`). If it really is your reinstalled worker: `ssh-keygen -R worker`, then Steps 8–9. |
 | `rrun: command not found` | `~/bin` is not on PATH yet | Open a new Terminal window. |
@@ -571,6 +573,30 @@ address), `worker-ip show` (the address in use now). With several workers add th
 To stop it happening: in your router's settings, reserve the worker's address ("DHCP reservation" or
 "static lease").
 
+### Worker addresses
+
+One worker can have several addresses: a LAN address that DHCP or Wi-Fi roaming changes, an address on a
+private network (`100.64.0.0/10`, for example a VPN-style service) that only some shells on the Mac can reach, and a
+`<hostname>.local` name. Instead of one `HostName`, the Mac keeps a list per worker.
+
+1. `worker-ip NAME manage` edits only the `Host NAME` block in `~/.ssh/config`: it removes any `ProxyCommand` line(s)
+   (printing them), adds `ProxyCommand worker-connect %n %p   # managed by worker-ip`, keeps every other line
+   (`User`, `HostKeyAlias`, `ControlMaster`, `ControlPersist` ...) and saves a private backup first. If the old
+   ProxyCommand or `HostName` contained IPv4 addresses, they seed the list in order, with `100.64.0.0/10` addresses last.
+2. `worker-connect NAME PORT` (run by ssh) reads `~/.config/mac-linux-worker/addresses/NAME`. Without that file it uses the
+   entry's `HostName`. It checks each address with a short TCP probe (`MLW_PROBE_TIMEOUT`, default 2 seconds), connects to the first that
+   answers and moves it to the front of the list. If none answers it prints `worker-connect: NAME unreachable (tried: ...)`
+   and ssh fails with 255. The host key is still checked against `HostKeyAlias`.
+3. `worker-ip NAME refresh` runs `ssh NAME` once, reads `hostname` and the global addresses (Docker and bridge interfaces left out),
+   and merges them: the address that works first, new LAN addresses next, `100.x` and `.local` last, no duplicates, at most 8.
+   `rrun` and `rstat` do this in the background after a good connect, at most every 10 minutes per worker.
+4. `worker-ip NAME set IP` puts `IP` first (a managed entry keeps its `HostName`; an unmanaged one gets `HostName IP` as before),
+   `worker-ip NAME show` prints the list, `worker-ip NAME find` still scans the network by host key and puts the address it finds first.
+
+`rrun` exit codes: 75 means "worker unreachable, no result" (`rrun: worker unreachable: NAME` on stderr); `rrun wait` first retries for
+`RRUN_WAIT_GRACE` seconds (default 180) so an address change does not lose the wait. Timeouts: `RRUN_CONNECT_TIMEOUT` (default 15 s) for `rrun`,
+`MLW_CONNECT_TIMEOUT` (default 8 s) for `rstat`. A dead shared ssh connection (`ControlMaster` socket) is removed before each `rrun` or `rstat` command.
+
 ---
 
 ## Uninstall
@@ -579,7 +605,7 @@ On the Mac:
 
 ```bash
 wtunnel uninstall                                  # if you used the tunnel
-rm ~/bin/{rstat,rrun,wprobe,wdash,command-centre,worker-ip,wtunnel,worker-status.sh}
+rm ~/bin/{rstat,rrun,wprobe,wdash,command-centre,worker-ip,worker-connect,wtunnel,worker-status.sh}
 ```
 
 Then remove the `Host worker` block (and any `Host worker2` blocks) from `~/.ssh/config`, the `worker` line from `~/.ssh/known_hosts`

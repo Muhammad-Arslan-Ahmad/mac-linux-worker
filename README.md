@@ -73,14 +73,33 @@ The [command centre](docs/command-centre.md) (`command-centre`) shows what is ru
 | `rstat` | Live CPU, memory and disk for the Mac and every worker (`LOW_DISK` when one is nearly full). |
 | `rrun run -n NAME -- COMMAND` | Runs `COMMAND` on a worker in a fresh copy of the project. `--on NAME` picks one, `--on auto` the least busy. |
 | `rrun wait NAME` / `rrun log NAME` | Waits for the job (its exit code) / shows its output (`-f` follows). |
+| `rrun status NAME` | Prints `running`, `done exit=N`, `stopped` or `unknown(unreachable)`. |
 | `rrun ls` / `rrun clean NAME` | Lists jobs on every worker / deletes a job's files. |
 | `rrun prune` | Deletes the project copy of finished jobs older than 24 hours. |
 | `command-centre` | Live command centre on http://127.0.0.1:8765. |
 | `wtunnel status` | Which worker ports are open on the Mac. |
-| `worker-ip` | Finds the worker again after its IP address changed. |
+| `worker-ip` | Keeps the worker's addresses (`manage`, `refresh`, `set`, `show`) or finds it again after a change. |
 | `<tool> --version` | Prints the installed version of any tool. |
 
 The full table, Node.js tips and Docker services are in the [setup guide](docs/SETUP.md#everyday-use). More laptops: [add another worker](docs/SETUP.md#add-another-worker), [choosing a worker](docs/SETUP.md#choosing-a-worker). Workers clean up after themselves every hour; see [keeping workers healthy](docs/SETUP.md#keeping-workers-healthy).
+
+---
+
+## Worker addresses
+
+A laptop's address changes: the router hands out a new one (DHCP), the laptop roams between Wi-Fi access
+points, or it also has an address on a private network (a `100.x` VPN-style address) that only some shells on
+the Mac can reach. So a worker is not one IP; it is a short list of candidates.
+
+- The list lives in `~/.config/mac-linux-worker/addresses/NAME`, one address per line, best first.
+- `worker-ip NAME manage` changes the `Host NAME` block in `~/.ssh/config` to one line, `ProxyCommand worker-connect %n %p`
+  (your old ProxyCommand is shown and backed up; the other lines stay). `worker-connect` tries the list in
+  order with a 2-second check and connects to the first address that answers. That address moves to the front.
+- `rrun` and `rstat` ask the worker for its current addresses after a good connect (at most every 10 minutes, in the
+  background) and add them to the list. A new address therefore gets in before the old one stops working.
+- `worker-ip NAME refresh` does it now, `worker-ip NAME set IP` puts an address first, `worker-ip NAME show` prints the list.
+- When no address answers: `rrun` prints `rrun: worker unreachable: NAME` and exits 75. It never prints a job name or
+  exit 0 for a job it could not start or check. Use `rrun status NAME` (or `rstat --wait`) in scripts.
 
 ---
 

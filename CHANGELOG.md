@@ -16,6 +16,14 @@ The worker setup script's SHA-256 for each release is in the release notes and i
   - `wtunnel` `TUNNELS="worker:8081 worker2:54321=55321"` sets ports per worker (the old `PORTS` still works).
   - `worker-ip NAME` finds one worker again after an IP change.
   - The command centre shows a card and a chart line per worker, and alerts for low disk and "plugged in but not charging".
+- **Worker addresses.** One worker can have several addresses (DHCP, Wi-Fi roaming, a private-network `100.x` address).
+  - `worker-ip NAME manage` puts one managed `ProxyCommand worker-connect %n %p` in the entry; `worker-connect` tries the worker's address list in order and moves the one that answers to the front.
+  - `worker-ip NAME refresh` merges the worker's current addresses into the list; `rrun` and `rstat` do it in the background after a good connect (every 10 minutes at most). `worker-ip NAME set IP` and `show` work on the list.
+  - `rrun` exits 75 with `rrun: worker unreachable: NAME` whenever it cannot reach the worker (`run`, `log`, `wait`, `stop`, `clean`, `status`); `rrun wait` never exits 0 unless the job's exit file says 0 and retries for `RRUN_WAIT_GRACE` seconds (180) first.
+  - `rrun status NAME` prints `running`, `done exit=N`, `stopped` or `unknown(unreachable)`.
+  - A dead shared ssh connection (stale ControlMaster socket) is removed before each `rrun` and `rstat` command.
+  - `rstat --wait [--timeout N] [--on NAME]` blocks until the workers answer (exit 75 on timeout).
+  - `RRUN_CONNECT_TIMEOUT` (15 s, was 5) and `MLW_CONNECT_TIMEOUT` (8 s for `rstat`, was 3) set the ssh connect timeouts.
 - **Worker self-maintenance.** An hourly timer (`mlw-maintain.timer`) removes old job copies and, when disk is low, unused Docker cache. Settings: `/etc/mac-linux-worker/maintain.conf`; `maintain.sh --dry-run` shows what it would remove.
 - `smartmontools` on the worker, for disk health (`sudo smartctl -H /dev/<disk>`).
 - Setup guide: "Add another worker", "Choosing a worker", "Keeping workers healthy", "Upgrade an existing worker", and new troubleshooting rows.
