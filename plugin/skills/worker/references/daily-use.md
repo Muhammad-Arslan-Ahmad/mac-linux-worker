@@ -17,7 +17,8 @@ Run `rstat` first when unsure. It shows live CPU, load, memory, swap, memory pre
 | `rstat` | Live numbers for every machine. |
 | `rrun run --on auto -n NAME -- COMMAND` | Run `COMMAND` on the least busy worker in a fresh copy of the current project. `--on NAME` picks one; without `--on` it is the first worker in `machines.conf`. |
 | `rrun run -n NAME -r -- COMMAND` | Same, and save created or changed files as a Git branch. |
-| `rrun wait NAME` | Wait for the job. Exits with the job's exit code. |
+| `rrun wait NAME` | Wait for the job. Exits with the job's exit code; 75 means the worker could not be reached (no result). |
+| `rrun status NAME` | One word: `running`, `done exit=N`, `stopped` or `unknown(unreachable)` (exit 75). Use it to check a job without reading logs. |
 | `rrun log NAME` / `rrun log NAME -f` | Show output / follow it (Ctrl+C stops following, not the job). |
 | `rrun fetch NAME` | Bring the `-r` branch back. Review with `git diff HEAD...worker-results/NAME`. |
 | `rrun ls` | All jobs on every worker: running, done with exit code, or stopped. |
@@ -25,7 +26,7 @@ Run `rstat` first when unsure. It shows live CPU, load, memory, swap, memory pre
 | `rrun prune [--on NAME\|all] [--older HOURS]` | Delete the project copy of finished jobs older than 24 hours (default). |
 | `command-centre` (or `wdash`) | Live page on http://127.0.0.1:8765. See [command-centre.md](command-centre.md). |
 | `wtunnel status` | Worker ports open on the Mac. |
-| `worker-ip [NAME]` | Find a worker after an IP change. |
+| `worker-ip [NAME]` | Find a worker after an IP change; `manage`, `refresh`, `set IP`, `show` keep its address list. |
 | `<tool> --version` | Installed version of a tool. |
 
 ## Patterns
@@ -87,6 +88,8 @@ This Mac has one or more Linux worker laptops for heavy jobs. Use them.
   worker, not locally: `rrun run --on auto -n <unique-job-name> -- bash -c '<commands>'` (`--on <name>` if I
   name a machine), then `rrun wait <name>` (exits with the job's exit code) and `rrun log <name>` (add -f to
   follow). Those follow-ups need no `--on`.
+- Exit code 75 from `rrun` or `rstat --wait` means "worker unreachable": it is not a result. Never treat empty `rrun log`
+  output as a pass; check `rrun status <name>` (`done exit=0`) first, and retry or tell me when it says `unknown(unreachable)`.
 - After you have read a job's result, run `rrun clean <name>`. Never leave job copies on a worker; run
   `rrun prune` if `rstat` shows LOW_DISK.
 - A job runs in a fresh copy of the current repo, including uncommitted and untracked files, but not

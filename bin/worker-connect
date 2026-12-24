@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# worker-connect: ssh ProxyCommand that reaches a worker on the first of its candidate addresses that answers.
+#   ProxyCommand worker-connect %n %p        (worker-ip NAME manage writes this line)
+# Candidates: ~/.config/mac-linux-worker/addresses/NAME, one address per line, best first. The address that
+# answered moves to the front. Without that file it uses the HostName of the ssh entry.
+# Env: MLW_CONF_DIR (config folder), MLW_PROBE_TIMEOUT (seconds per address, default 2).
+# stdout is the ssh stream: nothing is printed there before nc takes over.
+# shellcheck disable=SC2015  # "A && B || fail" is meant as: if either check fails, fail
+set -u
+if [ "${1:-}" = "--version" ]; then
+  _d=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
+  echo "worker-connect $(cat "$_d/../VERSION" "$_d/VERSION" 2>/dev/null | head -1 || true)"; exit 0
+fi
+fail() { echo "worker-connect: $*" >&2; exit 255; }
+NAME=${1:-}; PORT=${2:-22}
+[[ "$NAME" =~ ^[A-Za-z0-9._-]+$ ]] && [[ "$NAME" != -* ]] || fail "usage: worker-connect NAME PORT"
+[[ "$PORT" =~ ^[0-9]{1,5}$ ]] || fail "bad port: $PORT"
+T=${MLW_PROBE_TIMEOUT:-2}
+[[ "$T" =~ ^[0-9]+$ ]] && [ "$T" -gt 0 ] || T=2
+LIST="${MLW_CONF_DIR:-$HOME/.config/mac-linux-worker}/addresses/$NAME"
+valid_addr() { [[ "$1" =~ ^[A-Za-z0-9._:-]+$ ]] && [[ "$1" != -* ]]; }
+
+CANDS=()
+if [ -f "$LIST" ]; then
+  while IFS= read -r a || [ -n "$a" ]; do
+    if valid_addr "$a"; then CANDS+=("$a"); fi
+  done < "$LIST"
+fi
+if [ ${#CANDS[@]} -eq 0 ]; then
+  a=$(ssh -G "$NAME" 2>/dev/null | awk '$1 == "hostname" {print $2; exit}')
+  if [ -n "$a" ] && valid_addr "$a"; then CANDS+=("$a"); fi
+fi
+[ ${#CANDS[@]} -gt 0 ] || fail "$NAME has no address (no list and no HostName)"
+command -v nc >/dev/null 2>&1 || fail "nc is not installed"
+
+probe() {
+  if [ "$(uname -s)" = Darwin ]; then nc -G "$T" -z "$1" "$PORT" >/dev/null 2>&1
+  else nc -w "$T" -z "$1" "$PORT" >/dev/null 2>&1; fi
+}
+tried=""
+for a in "${CANDS[@]}"; do
+  if probe "$a"; then
+    if [ -f "$LIST" ] && [ "$a" != "${CANDS[0]}" ]; then
+      dir=$(dirname "$LIST")
+      tmp=$(umask 077; mktemp "$dir/.tmp.XXXXXX" 2>/dev/null) && {
+        { printf '%s\n' "$a"; for b in "${CANDS[@]}"; do if [ "$b" != "$a" ]; then printf '%s\n' "$b"; fi; done; } > "$tmp" \
+          && mv -f "$tmp" "$LIST" || rm -f "$tmp"
+      }
+    fi
+    exec nc "$a" "$PORT"
+  fi
+  tried="${tried:+$tried, }$a"
+done
+fail "$NAME unreachable (tried: $tried)"

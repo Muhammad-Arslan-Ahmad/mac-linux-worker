@@ -17,7 +17,7 @@ setup() {
 
 @test "every tool prints its version" {
   v="$(cat "$REPO_ROOT/VERSION")"
-  for t in rrun rstat wprobe worker-ip wtunnel; do
+  for t in rrun rstat wprobe worker-ip worker-connect wtunnel; do
     run "$t" --version
     [ "$status" -eq 0 ]
     [ "$output" = "$t $v" ]
@@ -101,7 +101,7 @@ setup() {
 }
 
 @test "wtunnel refuses bad ports" {
-  export HOME="$BATS_TEST_TMPDIR/home"
+  export HOME="$BATS_TEST_TMPDIR/home" MLW_CONF_DIR="$BATS_TEST_TMPDIR/home/.config/mac-linux-worker"
   mkdir -p "$HOME/.config/mac-linux-worker"
   echo 'PORTS="80"' > "$HOME/.config/mac-linux-worker/tunnel.conf"
   run wtunnel run
@@ -113,7 +113,7 @@ setup() {
   need_worker
   docker exec -d -u tester "$CONTAINER" python3 -m http.server 18765 --bind 127.0.0.1
   realhome="$HOME"
-  export HOME="$BATS_TEST_TMPDIR/home"
+  export HOME="$BATS_TEST_TMPDIR/home" MLW_CONF_DIR="$BATS_TEST_TMPDIR/home/.config/mac-linux-worker"
   mkdir -p "$HOME/.config/mac-linux-worker" "$HOME/Library/Logs"
   echo 'PORTS="18765"' > "$HOME/.config/mac-linux-worker/tunnel.conf"
   wtunnel run > "$BATS_TEST_TMPDIR/tunnel.log" 2>&1 &

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # install.sh: set up the Mac side. Safe to run twice.
-#   - links rstat, rrun, wprobe, wdash, command-centre, worker-ip, wtunnel and worker-status.sh into ~/bin (they stay in this repo, so a git pull updates them)
+#   - links rstat, rrun, wprobe, wdash, command-centre, worker-ip, worker-connect, wtunnel and worker-status.sh into ~/bin (they stay in this repo, so a git pull updates them)
 #   - creates ~/.config/mac-linux-worker/machines.conf (WORKERS="worker") if it is missing; add more ssh aliases there
 #   - puts ~/bin on PATH in ~/.zshrc
 #   - adds the start-of-session check and permission rules to ~/.claude/settings.json (backup first)
@@ -14,7 +14,7 @@ TRUST=0
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$HOME/bin" "$HOME/.claude"
 
-for t in rstat rrun wprobe wdash command-centre worker-ip wtunnel worker-status.sh; do
+for t in rstat rrun wprobe wdash command-centre worker-ip worker-connect wtunnel worker-status.sh; do
   chmod +x "$REPO/bin/$t"
   if [ -e "$HOME/bin/$t" ] && [ ! -L "$HOME/bin/$t" ]; then
     mv "$HOME/bin/$t" "$HOME/bin/$t.before-mac-linux-worker"; echo "kept your old ~/bin/$t as ~/bin/$t.before-mac-linux-worker"
@@ -45,7 +45,7 @@ if os.path.exists(path):
     with open(path) as f:
         data = json.load(f)
 allow = data.setdefault("permissions", {}).setdefault("allow", [])
-rules = ["Bash(rstat)", "Bash(rrun ls)", "Bash(rrun log *)", "Bash(rrun wait *)", "Bash(wtunnel status)"]
+rules = ["Bash(rstat)", "Bash(rrun ls)", "Bash(rrun log *)", "Bash(rrun wait *)", "Bash(rrun status *)", "Bash(wtunnel status)"]
 if os.environ.get("TRUST") == "1":
     rules += ["Bash(rrun *)", "Bash(wdash *)"]
 for rule in rules:
