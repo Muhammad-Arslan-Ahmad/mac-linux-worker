@@ -1,39 +1,109 @@
 #!/usr/bin/env bash
-# rrun: run heavy commands on the worker, from a git snapshot of the current repo.
-#   rrun run [-n NAME] [-r] [-m SIZE] -- COMMAND...   start a detached job on the worker
-#   rrun ls                                            list jobs and their state
+# rrun: run heavy commands on a worker, from a git snapshot of the current repo.
+#   rrun run [-n NAME] [-r] [-m SIZE] [--on NAME|auto] -- COMMAND...   start a detached job
+#   rrun ls [--on NAME]                                list jobs on every worker (or one) and their state
 #   rrun log NAME [-f]                                 show (or follow) a job's log
 #   rrun wait NAME                                     wait for a job; exit with its exit code
 #   rrun fetch NAME                                    bring results/NAME back (jobs started with -r)
 #   rrun stop NAME                                     stop a running job
 #   rrun clean NAME                                    delete a job's worktree and files
+#   rrun prune [--on NAME|all] [--older HOURS]         delete the work/ copy of finished jobs (default 24 h)
 #   rrun --version                                     print the version
-# Env: RHOST (ssh alias, default "worker").
+# Workers: ~/.config/mac-linux-worker/machines.conf (WORKERS="worker worker2"; the first is the default).
+# Env: RHOST (use only this ssh alias), RRUN_NS (namespace of this Mac's jobs on the workers).
+# Commands that take a job NAME find the worker in ~/.local/state/mac-linux-worker/jobs.tsv, or ask every worker; --on forces one.
 # Based on the Linux-to-Linux worker runbook; this copy runs on macOS (bash 3.2 or 5) as well as Linux.
+# shellcheck disable=SC2086,SC2015,SC2030,SC2031  # word splitting of WORKERS (names are validated) and HOST set per worker in subshells
 set -euo pipefail
 if [ "${1:-}" = "--version" ]; then
   _d=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
   echo "rrun $(cat "$_d/../VERSION" "$_d/VERSION" 2>/dev/null | head -1 || true)"; exit 0
 fi
-HOST="${RHOST:-worker}"
-if ! [[ "$HOST" =~ ^[A-Za-z0-9._@-]+$ ]] || [[ "$HOST" == -* ]]; then echo "rrun: bad RHOST: $HOST" >&2; exit 1; fi
-R() { ssh -o BatchMode=yes -o ConnectTimeout=5 "$HOST" "$@"; }
+CONF_DIR="${MLW_CONF_DIR:-$HOME/.config/mac-linux-worker}"
+STATE_DIR="${MLW_STATE_DIR:-$HOME/.local/state/mac-linux-worker}"
+REG="$STATE_DIR/jobs.tsv"
+PROBE="$(dirname "$(readlink "$0" 2>/dev/null || echo "$0")")/wprobe"
+[ -f "$PROBE" ] || PROBE="$HOME/bin/wprobe"
 die() { echo "rrun: $*" >&2; exit 1; }
-need_name() { [[ "${1:-}" =~ ^[A-Za-z0-9._-]+$ ]] || die "bad or missing job name"; }
+
+load_workers() {
+  local f="$CONF_DIR/machines.conf" w
+  if [ -n "${RHOST:-}" ]; then
+    if ! [[ "$RHOST" =~ ^[A-Za-z0-9._@-]+$ ]] || [[ "$RHOST" == -* ]]; then die "bad RHOST: $RHOST"; fi
+    WORKERS=$RHOST; return
+  fi
+  WORKERS=""
+  # shellcheck source=/dev/null
+  if [ -f "$f" ]; then WORKERS=$( WORKERS=""; . "$f" >/dev/null 2>&1 || exit 1; printf '%s' "$WORKERS" ) || die "cannot read $f"; fi
+  case "$WORKERS" in *[![:space:]]*) ;; *) WORKERS=worker ;; esac
+  set -f
+  set -- $WORKERS
+  WORKERS="$*"
+  set +f
+  for w in $WORKERS; do
+    if ! [[ "$w" =~ ^[A-Za-z0-9._-]+$ ]] || [[ "$w" == -* ]]; then die "bad worker name '$w' in $f"; fi
+  done
+}
+first_worker() { set -- $WORKERS; echo "$1"; }
+in_workers() { case " $WORKERS " in *" $1 "*) return 0 ;; esac; return 1; }
+R() { ssh -o BatchMode=yes -o ConnectTimeout=5 "$HOST" "$@"; }
+need_name() {
+  [[ "${1:-}" =~ ^[A-Za-z0-9._-]+$ ]] && [ "$1" != . ] && [ "$1" != .. ] || die "bad or missing job name"
+}
+my_ns() {
+  local n="${RRUN_NS:-}"
+  [ -n "$n" ] || n=$(scutil --get LocalHostName 2>/dev/null || hostname -s)
+  n=$(printf '%s' "$n" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-' '-' | cut -c1-40)
+  echo "${n:-mac}"
+}
 repo_info() {
   root=$(git rev-parse --show-toplevel 2>/dev/null) || die "run this inside a git repo"
   proj=$(basename "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null | sed 's#/\.git$##')")
   [ -n "$proj" ] && [ "$proj" != "." ] || proj=$(basename "$root")
   [[ "$proj" =~ ^[A-Za-z0-9._-]+$ ]] || die "repo folder name has unsupported characters: $proj"
-  url="$HOST:repos/$proj.git"
 }
 
-remote_start() {   # runs on the worker
+# Local registry of which worker holds which job: name<TAB>machine<TAB>started_epoch.
+reg_add() {
+  local now tmp; now=$(date +%s); mkdir -p "$STATE_DIR"; tmp="$REG.tmp.$$"
+  { if [ -f "$REG" ]; then awk -F'\t' -v c=$((now - 2592000)) '$3 >= c' "$REG"; fi
+    printf '%s\t%s\t%s\n' "$1" "$2" "$now"; } > "$tmp"
+  mv "$tmp" "$REG"
+}
+reg_del() {
+  [ -f "$REG" ] || return 0
+  local tmp="$REG.tmp.$$"
+  awk -F'\t' -v n="$1" -v m="$2" '!($1 == n && $2 == m)' "$REG" > "$tmp" || true
+  mv "$tmp" "$REG"
+}
+reg_lookup() { if [ -f "$REG" ]; then awk -F'\t' -v n="$1" '$1 == n {m = $2} END {print m}' "$REG"; fi; }
+
+# ---- code that runs on the worker (sent with declare -f) ----
+rj_find() {        # prints the folder of job $2 for namespace $1: new layout first, then the legacy ~/jobs/NAME
+  case "$2" in ""|.|..|*/*) return 1 ;; esac
+  if [ -d "$HOME/jobs/$1/$2" ]; then echo "$HOME/jobs/$1/$2"
+  elif [ -f "$HOME/jobs/$2/cmd" ] || [ -f "$HOME/jobs/$2/log" ]; then echo "$HOME/jobs/$2"
+  else return 1; fi
+}
+rj_all() {         # every job folder: ~/jobs/NAME (legacy, holds cmd or log) and ~/jobs/NS/NAME
+  local d e
+  for d in "$HOME"/jobs/*/; do
+    [ -d "$d" ] || continue
+    if [ -f "$d/cmd" ] || [ -f "$d/log" ]; then echo "${d%/}"
+    else for e in "$d"*/; do if [ -d "$e" ]; then echo "${e%/}"; fi; done; fi
+  done
+}
+remote_has() { rj_find "$1" "$2" >/dev/null; }
+remote_name_free() {
+  if rj_find "$1" "$2" >/dev/null || tmux has-session -t "rrun-$2" 2>/dev/null; then return 1; fi
+  return 0
+}
+remote_start() {
   set -e
-  name=$1; proj=$2; commit=$3; collect=$4; mem=$5; cmdline=$6
+  ns=$1; name=$2; proj=$3; commit=$4; collect=$5; mem=$6; cmdline=$7
   command -v tmux >/dev/null || { echo "tmux is not installed on the worker" >&2; exit 1; }
-  bare="$HOME/repos/$proj.git"; job="$HOME/jobs/$name"; wt="$job/work"
-  [ -e "$job" ] && { echo "job $name already exists on the worker" >&2; exit 1; }
+  bare="$HOME/repos/$ns/$proj.git"; job="$HOME/jobs/$ns/$name"; wt="$job/work"
+  remote_name_free "$ns" "$name" || { echo "job $name already exists on the worker" >&2; exit 1; }
   mkdir -p "$job"
   git -C "$bare" worktree add -q --detach "$wt" "$commit"
   printf '%s\n' "$cmdline" > "$job/cmd"
@@ -64,40 +134,144 @@ RUNEOF
     tmux new-session -d -s "rrun-$name" "bash $job/run.sh"
   fi
 }
-
-remote_ls() {      # runs on the worker
-  for d in "$HOME"/jobs/*/; do
-    [ -d "$d" ] || continue
+remote_ls() {      # one line per job: name TAB state TAB command
+  local d n s
+  while read -r d; do
     n=$(basename "$d")
     if tmux has-session -t "rrun-$n" 2>/dev/null; then s=running
     elif [ -f "$d/exit" ]; then s="done exit=$(cat "$d/exit")"
     else s="stopped"; fi
-    printf '%-22s %-14s %s\n' "$n" "$s" "$(head -c 70 "$d/cmd" 2>/dev/null | head -1)"
-  done
+    printf '%s\t%s\t%s\n' "$(printf '%s' "$n" | tr -d '[:cntrl:]')" "$(printf '%s' "$s" | tr -d '[:cntrl:]')" \
+      "$(head -1 "$d/cmd" 2>/dev/null | head -c 60 | tr -d '[:cntrl:]')"
+  done < <(rj_all)
+  return 0
 }
-
-remote_clean() {   # runs on the worker
-  name=$1
-  job="$HOME/jobs/$name"
-  [ -d "$job" ] || { echo "no such job: $name" >&2; exit 1; }
-  tmux kill-session -t "rrun-$name" 2>/dev/null || true
-  for b in "$HOME"/repos/*.git; do
+remote_state() {   # prints nojob | running | gone | exit N
+  local d
+  d=$(rj_find "$1" "$2") || { echo nojob; return 0; }
+  if [ -f "$d/exit" ]; then echo "exit $(cat "$d/exit")"
+  elif tmux has-session -t "rrun-$2" 2>/dev/null; then echo running
+  else echo gone; fi
+}
+remote_log() {
+  local d
+  d=$(rj_find "$1" "$2") || { echo "no such job: $2" >&2; return 1; }
+  if [ "$3" = 1 ]; then tail -n 100 -f "$d/log"; else cat "$d/log"; fi
+}
+remote_stop() {    # only a job that exists in this Mac's namespace (or the legacy layout)
+  rj_find "$1" "$2" >/dev/null || { echo "no such job: $2" >&2; exit 1; }
+  tmux kill-session -t "rrun-$2"
+}
+remote_clean() {
+  local job b
+  job=$(rj_find "$1" "$2") || { echo "no such job: $2" >&2; exit 1; }
+  tmux kill-session -t "rrun-$2" 2>/dev/null || true
+  for b in "$HOME"/repos/*.git "$HOME"/repos/*/*.git; do
+    [ -d "$b" ] || continue
     if [ -d "$b/worktrees" ]; then git -C "$b" worktree remove --force "$job/work" 2>/dev/null || true; fi
-    git -C "$b" update-ref -d "refs/heads/wip/$name" 2>/dev/null || true
+    git -C "$b" update-ref -d "refs/heads/wip/$2" 2>/dev/null || true
     git -C "$b" prune --expire=now 2>/dev/null || true   # drop the job's loose snapshot objects now
   done
   rm -rf -- "$job"
 }
+remote_prune() {   # hours: delete work/ of finished, not running jobs whose exit file is at least that old
+  local hours=$1 now d n m cnt=0 b
+  now=$(date +%s)
+  while read -r d; do
+    [ -f "$d/exit" ] && [ -d "$d/work" ] || continue
+    n=$(basename "$d")
+    if tmux has-session -t "rrun-$n" 2>/dev/null; then continue; fi
+    m=$(stat -c %Y "$d/exit") || continue
+    [ $((now - m)) -ge $((hours * 3600)) ] || continue
+    rm -rf -- "$d/work" && cnt=$((cnt + 1))
+  done < <(rj_all)
+  for b in "$HOME"/repos/*.git "$HOME"/repos/*/*.git; do
+    if [ -d "$b" ]; then git -C "$b" worktree prune 2>/dev/null || true; fi
+  done
+  echo "removed $cnt old job copies, free now $(df -h --output=avail "$HOME" | tail -1 | tr -d ' ')"
+}
+# ---- end of worker code ----
+
+RX() {             # RX FUNCTION ARGS...: run one of the functions above on $HOST, every argument %q-quoted
+  local fn=$1; shift
+  R bash -s <<<"$(declare -f rj_find rj_all remote_name_free "$fn"); $fn $(printf '%q ' "$@")"
+}
+
+resolve_machine() {   # sets HOST for job $1: --on, the registry, or whichever worker has it
+  local n=$1 m w found="" cnt=0
+  if [ -n "$ON" ]; then HOST=$ON; return; fi
+  case "$WORKERS" in *" "*) ;; *) HOST=$WORKERS; return ;; esac
+  m=$(reg_lookup "$n")
+  if [ -n "$m" ] && in_workers "$m"; then HOST=$m; return; fi
+  for w in $WORKERS; do
+    if (HOST=$w; RX remote_has "$NS" "$n") 2>/dev/null; then found="$found $w"; cnt=$((cnt + 1)); fi
+  done
+  [ "$cnt" -gt 0 ] || die "no such job: $n (looked on: $WORKERS)"
+  [ "$cnt" -eq 1 ] || die "job $n exists on several workers:$found. Add --on NAME"
+  HOST=${found# }
+}
+
+probe_one() {         # one wprobe line for worker $1 (RRUN_AUTO_TEST_PROBE: a file of "worker key=value ..." lines, for tests)
+  if [ -n "${RRUN_AUTO_TEST_PROBE:-}" ]; then awk -v w="$1" '$1 == w {$1 = ""; print}' "$RRUN_AUTO_TEST_PROBE"; return; fi
+  ssh -o BatchMode=yes -o ConnectTimeout=8 "$1" bash -s < "$PROBE"
+}
+pv() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1; }
+pick_auto() {         # sets HOST to the idlest reachable worker with at least 10% free disk
+  local tmp w line pct cores load ram gb score best
+  tmp=$(mktemp -d)
+  for w in $WORKERS; do ( probe_one "$w" > "$tmp/$w" 2>/dev/null || true ) & done
+  wait
+  for w in $WORKERS; do
+    line=$(cat "$tmp/$w" 2>/dev/null || true)
+    pct=$(pv "$line" disk_free_pct); cores=$(pv "$line" cores); load=$(pv "$line" load); load=${load%%/*}
+    ram=$(pv "$line" ram_available_mb); gb=$(pv "$line" disk_free_gb)
+    case "$pct$cores$ram$gb" in ""|*[!0-9]*) continue ;; esac
+    case "$load" in ""|*[!0-9.]*) continue ;; esac
+    [ "$pct" -ge 10 ] && [ "$cores" -gt 0 ] || continue
+    score=$(LC_ALL=C awk -v l="$load" -v c="$cores" 'BEGIN {printf "%.4f", l / c}')
+    echo "$score $ram $w $load $cores $gb" >> "$tmp/cands"
+  done
+  [ -s "$tmp/cands" ] || { rm -rf "$tmp"; die "no reachable worker with at least 10% free disk"; }
+  best=$(LC_ALL=C sort -k1,1n -k2,2nr "$tmp/cands" | head -1)
+  rm -rf "$tmp"
+  set -- $best
+  HOST=$3
+  echo "rrun: auto picked $HOST (load $(LC_ALL=C awk -v s="$1" 'BEGIN {printf "%.1f", s}')/core, $(( $2 / 1024 )) GB free RAM, $6 GB free disk)" >&2
+}
+
+validate_on() {       # validate_on VALUE COMMAND: a worker name, "all" (ls and prune only) or "auto" (run only)
+  { [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] && [[ "$1" != -* ]]; } || die "bad --on value: $1"
+  case "$1" in
+    all) case "$2" in ls|prune) return 0 ;; esac; die "--on all works only with ls and prune" ;;
+    auto) [ "$2" = run ] || die "--on auto works only with run"; return 0 ;;
+  esac
+  in_workers "$1" || die "unknown worker: $1 (configured: $WORKERS)"
+}
 
 cmd="${1:-help}"; shift || true
+load_workers
+NS=$(my_ns)
+ON=""
+if [ "$cmd" != run ]; then     # --on NAME may sit anywhere in the other commands
+  count=$#
+  while [ "$count" -gt 0 ]; do
+    a=$1; shift; count=$((count - 1))
+    if [ "$a" = "--on" ]; then
+      [ "$count" -gt 0 ] || die "--on needs a worker name"
+      ON=$1; shift; count=$((count - 1))
+    else set -- "$@" "$a"; fi
+  done
+  if [ -n "$ON" ]; then validate_on "$ON" "$cmd"; fi
+fi
 case "$cmd" in
   run)
-    name=""; collect=0; mem=""
+    name=""; collect=0; mem=""; on=""
     while [ $# -gt 0 ]; do
       case "$1" in
         -n) name="$2"; shift 2 ;;
         -r) collect=1; shift ;;
         -m) mem="$2"; shift 2 ;;
+        --on) on="$2"; shift 2 ;;
         --) shift; break ;;
         *) break ;;
       esac
@@ -106,9 +280,16 @@ case "$cmd" in
     [ -z "$mem" ] || [[ "$mem" =~ ^[0-9]+[KMGT]?$ ]] || die "bad -m size: $mem (example: 12G)"
     [ -n "$name" ] || name="job-$(date +%m%d-%H%M%S)"
     need_name "$name"
+    [ -z "$on" ] || validate_on "$on" run
+    case "$on" in
+      "") HOST=$(first_worker) ;;
+      auto) pick_auto ;;
+      *) HOST=$on ;;
+    esac
     repo_info
     git rev-parse --verify -q HEAD >/dev/null || die "the repo has no commits yet"
     R true 2>/dev/null || die "cannot reach the worker with: ssh $HOST. Is it awake and on the same Wi-Fi?"
+    RX remote_name_free "$NS" "$name" || die "a job named $name already exists on $HOST (pick another name with -n)"
     [ "$(R uname -m)" = "$(uname -m)" ] || echo "rrun: warning: CPU architecture differs between hosts; build natively on the worker" >&2
     # Snapshot of the working tree (tracked + untracked, not ignored) without touching your index.
     # Starts from a copy of the real index so git reuses its file-stat cache (fast on big repos).
@@ -119,44 +300,84 @@ case "$cmd" in
         git add -A && git -c user.name=rrun -c user.email=rrun@localhost commit-tree "$(git write-tree)" -p HEAD -m "rrun snapshot"') \
       || { rm -rf "$tmpdir"; die "could not snapshot the working tree"; }
     rm -rf "$tmpdir"
-    R "git init --bare -q repos/$proj.git"
-    git push -q "$url" "$commit:refs/heads/wip/$name" || die "git push to the worker failed (check: ssh $HOST true)"
+    R "git init --bare -q repos/$NS/$proj.git"
+    git push -q "$HOST:repos/$NS/$proj.git" "$commit:refs/heads/wip/$name" || die "git push to the worker failed (check: ssh $HOST true)"
     cmdline=$(printf '%q ' "$@")
-    R bash -s <<<"$(declare -f remote_start); remote_start $(printf '%q ' "$name" "$proj" "$commit" "$collect" "$mem" "$cmdline")"
+    RX remote_start "$NS" "$name" "$proj" "$commit" "$collect" "$mem" "$cmdline"
+    reg_add "$name" "$HOST"
     echo "$name"
     echo "started on $HOST. Follow with: rrun log $name -f   |   wait with: rrun wait $name" >&2
     ;;
   ls)
-    R bash -s <<<"$(declare -f remote_ls); remote_ls"
+    targets=${ON:-$WORKERS}
+    [ "$targets" != all ] || targets=$WORKERS
+    set -f
+    tmp=$(mktemp -d)
+    for w in $targets; do
+      ( rc=0; HOST=$w; RX remote_ls > "$tmp/$w" 2>/dev/null || rc=$?; echo "$rc" > "$tmp/$w.rc" ) &
+    done
+    wait
+    for w in $targets; do
+      if [ "$(cat "$tmp/$w.rc")" != 0 ]; then printf '%-8s UNREACHABLE\n' "$w"; continue; fi
+      while IFS=$'\t' read -r n s c; do printf '%-8s %-22s %-14s %s\n' "$w" "$n" "$s" "$c"; done < "$tmp/$w"
+    done
+    rm -rf "$tmp"
     ;;
   log)
     need_name "${1:-}"; n="$1"; shift
-    if [ "${1:-}" = "-f" ]; then R "tail -n 100 -f ~/jobs/$n/log"; else R "cat ~/jobs/$n/log"; fi
+    f=0; [ "${1:-}" != "-f" ] || f=1
+    resolve_machine "$n"
+    RX remote_log "$NS" "$n" "$f"
     ;;
   wait)
     need_name "${1:-}"; n="$1"
-    while ! R "test -f ~/jobs/$n/exit" 2>/dev/null; do
-      R "test -d ~/jobs/$n" 2>/dev/null || die "no such job: $n"
-      R "tmux has-session -t rrun-$n" 2>/dev/null || { R "test -f ~/jobs/$n/exit" 2>/dev/null && break; die "job $n is no longer running and has no exit code"; }
+    resolve_machine "$n"
+    while :; do
+      st=$(RX remote_state "$NS" "$n") || die "cannot reach $HOST"
+      case "$st" in
+        "exit "*) rc=${st#exit }; echo "job $n finished with exit code $rc" >&2; exit "$rc" ;;
+        nojob) die "no such job: $n" ;;
+        gone) die "job $n is no longer running and has no exit code" ;;
+      esac
       sleep 3
     done
-    rc=$(R "cat ~/jobs/$n/exit")
-    echo "job $n finished with exit code $rc" >&2
-    exit "$rc"
     ;;
   fetch)
     need_name "${1:-}"; n="$1"; repo_info
-    git fetch -q "$url" "refs/heads/results/$n:refs/remotes/$HOST-results/$n" || die "no results branch for $n (was it started with -r?)"
+    resolve_machine "$n"
+    ref="refs/heads/results/$n:refs/remotes/$HOST-results/$n"
+    git fetch -q "$HOST:repos/$NS/$proj.git" "$ref" 2>/dev/null \
+      || git fetch -q "$HOST:repos/$proj.git" "$ref" \
+      || die "no results branch for $n (was it started with -r?)"
     echo "fetched as $HOST-results/$n. Review with: git diff HEAD...$HOST-results/$n" >&2
     ;;
   stop)
-    need_name "${1:-}"; R "tmux kill-session -t rrun-$1" && echo "stopped $1" >&2
+    need_name "${1:-}"; n="$1"; resolve_machine "$n"
+    RX remote_stop "$NS" "$n" && echo "stopped $n" >&2
     ;;
   clean)
-    need_name "${1:-}"; n="$1"
-    R bash -s <<<"$(declare -f remote_clean); remote_clean $(printf '%q' "$n")"
+    need_name "${1:-}"; n="$1"; resolve_machine "$n"
+    RX remote_clean "$NS" "$n"
+    reg_del "$n" "$HOST"
     echo "cleaned $n" >&2
     ;;
+  prune)
+    older=24
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --older) older="${2:-}"; shift 2 ;;
+        *) die "unknown prune option: $1" ;;
+      esac
+    done
+    [[ "$older" =~ ^[0-9]{1,6}$ ]] || die "bad --older value: $older (hours: a whole number of 1 to 6 digits)"
+    targets=${ON:-all}
+    [ "$targets" != all ] || targets=$WORKERS
+    set -f
+    for w in $targets; do
+      HOST=$w
+      if out=$(RX remote_prune "$older" 2>/dev/null); then echo "$w: $out"; else printf '%-8s UNREACHABLE\n' "$w"; fi
+    done
+    ;;
   *)
-    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

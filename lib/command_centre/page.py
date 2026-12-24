@@ -7,15 +7,15 @@ def render():
 
 PAGE = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Mac + worker resources</title>
+<title>Machine resources</title>
 <style>
-:root{--bg:#f7f7f8;--card:#fff;--ink:#16161a;--mute:#6b6b76;--grid:#ebebef;--soft:#f3f3f6;--s1:#2563eb;--s2:#ea580c;
+:root{--bg:#f7f7f8;--card:#fff;--ink:#16161a;--mute:#6b6b76;--grid:#ebebef;--soft:#f3f3f6;--s1:#2563eb;--s2:#ea580c;--s3:#0f9fb0;--s4:#c99a06;--s5:#c026d3;
 --good:#16a34a;--warn:#d97706;--crit:#dc2626;--accent:#2563eb;--neu:#6b7280;
 --good-bg:#16a34a1c;--good-fg:#15803d;--warn-bg:#d977061f;--warn-fg:#b45309;--crit-bg:#dc26261a;--crit-fg:#b91c1c;
 --acc-bg:#2563eb18;--acc-fg:#1d4ed8;--neu-bg:#6b72801a;--neu-fg:#4b5563;
 --m-opus:#7c3aed;--m-sonnet:#0891b2;--m-haiku:#65a30d;--m-other:#9ca3af;--shadow:0 1px 2px #0000000a}
 @media (prefers-color-scheme:dark){:root{--bg:#0b0b0e;--card:#15151a;--ink:#ececf1;--mute:#9a9aa6;--grid:#26262d;--soft:#1c1c22;
---s1:#4f8cff;--s2:#fb8a3c;--good:#22c55e;--warn:#f59e0b;--crit:#f05252;--accent:#5b9bff;--neu:#9ca3af;
+--s1:#4f8cff;--s2:#fb8a3c;--s3:#2ed3e3;--s4:#f5c518;--s5:#e879f9;--good:#22c55e;--warn:#f59e0b;--crit:#f05252;--accent:#5b9bff;--neu:#9ca3af;
 --good-bg:#22c55e22;--good-fg:#4ade80;--warn-bg:#f59e0b24;--warn-fg:#fbbf24;--crit-bg:#f0525226;--crit-fg:#fca5a5;
 --acc-bg:#5b9bff22;--acc-fg:#93c0ff;--neu-bg:#9ca3af22;--neu-fg:#b4b8c2;
 --m-opus:#a78bfa;--m-sonnet:#22b8d8;--m-haiku:#8ed139;--m-other:#6b7280;--shadow:none}}
@@ -141,7 +141,7 @@ details[open]>summary:before{transform:rotate(90deg)}summary:hover{color:var(--i
 .tl{margin:0;padding:0;list-style:none}.tl li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px;padding:5px 0;font-size:12.5px;border-top:1px solid var(--grid)}
 .tl li:first-child{border-top:0}.tl time{color:var(--mute)}.tl span{overflow-wrap:anywhere}
 .rm{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:12.5px;border-top:1px solid var(--grid);flex-wrap:wrap}
-.rm:first-of-type{border-top:0;padding-top:0}.rm b{width:52px}.rm .vals{flex:1;min-width:140px;color:var(--mute)}
+.rm:first-of-type{border-top:0;padding-top:0}.rm b{width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rm .vals{flex:1;min-width:140px;color:var(--mute)}
 .spark{width:84px;height:26px;flex:none}.spark path{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .down{color:var(--crit);font-weight:600}
 /* log slide-over */
@@ -220,12 +220,12 @@ svg{width:100%;height:auto;display:block;overflow:visible}
 <div id="stopped" class="stopped" role="alert" hidden>Server stopped: the command centre cannot be reached. Showing the last data.</div>
 <section id="v-cc" role="tabpanel" aria-labelledby="tab-cc"><p class="muted">Loading...</p></section>
 <section id="v-res" role="tabpanel" aria-labelledby="tab-res" hidden>
-<div class="rh"><div class="rh1"><h2>Mac + worker resources</h2><div class="chips" id="rpills"></div></div>
+<div class="rh"><div class="rh1"><h2>Machine resources</h2><div class="chips" id="rpills"></div></div>
 <p class="sum" id="rsum">Loading...</p></div>
-<div class="machines"><section class="card mc" id="c-local" aria-label="Mac"></section><section class="card mc" id="c-worker" aria-label="Worker"></section></div>
+<div class="machines" id="machines"></div>
 <div class="charts">
- <section class="card chart"><div class="top"><div><h3>CPU, % of all cores</h3><p class="cap">Last 6 minutes</p></div><div class="legend" id="lg-cpu"></div></div><svg class="cs" id="cpu" role="img" aria-label="CPU use, last 6 minutes, Mac and worker"></svg></section>
- <section class="card chart"><div class="top"><div><h3>RAM in use, % of installed RAM</h3><p class="cap">Last 6 minutes</p></div><div class="legend" id="lg-ram"></div></div><svg class="cs" id="ram" role="img" aria-label="RAM use, last 6 minutes, Mac and worker"></svg></section>
+ <section class="card chart"><div class="top"><div><h3>CPU, % of all cores</h3><p class="cap">Last 6 minutes</p></div><div class="legend" id="lg-cpu"></div></div><svg class="cs" id="cpu" role="img" aria-label="CPU use, last 6 minutes, every machine"></svg></section>
+ <section class="card chart"><div class="top"><div><h3>RAM in use, % of installed RAM</h3><p class="cap">Last 6 minutes</p></div><div class="legend" id="lg-ram"></div></div><svg class="cs" id="ram" role="img" aria-label="RAM use, last 6 minutes, every machine"></svg></section>
 </div>
 <details><summary>Table view (latest sample)</summary><div class="card" id="tbl"></div></details>
 </section>
@@ -233,7 +233,14 @@ svg{width:100%;height:auto;display:block;overflow:visible}
 <aside class="logp" id="logp" hidden aria-label="Job log"><header><b class="ell" id="logt"></b><button class="close" id="logx">Close (Esc)</button></header><pre id="logb"></pre></aside>
 <div class="tip" id="tip"></div>
 <script>
-const NAMES={local:'Mac',worker:'Worker'}, COL={local:'var(--s1)',worker:'var(--s2)'};
+const PAL=['var(--s1)','var(--s2)','var(--s3)','var(--s4)','var(--s5)'];
+let MS=[];
+function mlist(){const m=S.machines,H=m.history||{},hw=H.workers||{};
+ const ws=(m.workers&&m.workers.length)?m.workers:(m.worker?[Object.assign({name:'worker'},m.worker)]:[]);
+ const out=[{name:'Mac',d:m.local,hist:H.local||[],local:1}];
+ ws.forEach(w=>{const n=w.name||'worker';out.push({name:n,d:w,hist:hw[n]||(out.length===1?H.worker:null)||[]})});
+ out.forEach((x,i)=>x.color=PAL[i]||'var(--neu)');return out}
+function shortName(n){n=String(n);return n.length>10?n.slice(0,9)+'…':n}
 const FAM={opus:'var(--m-opus)',sonnet:'var(--m-sonnet)',haiku:'var(--m-haiku)',other:'var(--m-other)'};
 let S=null, lastKey='', projId=null, logOpen=null, stopped=false, view='cc', hdrKey='';
 try{projId=localStorage.getItem('cc.project')}catch(e){}
@@ -304,7 +311,7 @@ function agentsCard(p){return blk('Agents',p.agents,()=>{const it=(p.agents.item
 const STG=['FORMAT','CHECK','TEST','FULL','FIDELITY'];
 function stages(items){const seen=[];items.forEach(j=>{if(j.stage&&!seen.includes(j.stage))seen.push(j.stage)});
  const ix=s=>{const i=STG.indexOf(s);return i<0?99:i};return seen.sort((a,b)=>ix(a)-ix(b))}
-function jobBtn(p,j){return `<button class="jobname ell" data-proj="${esc(p.id)}" data-job="${esc(j.name)}" data-fk="job:${esc(p.id)}:${esc(j.name)}" title="${esc(j.name)}" aria-label="Show log of ${esc(j.name)}">${esc(j.name)}</button>`}
+function jobBtn(p,j){return `<button class="jobname ell" data-proj="${esc(p.id)}" data-job="${esc(j.name)}" data-fk="job:${esc(p.id)}:${esc(j.name)}" title="${esc(j.name)}" aria-label="Show log of ${esc(j.name)}">${esc(j.name)}</button>${j.machine?` <span class="chip" title="Runs on ${esc(j.machine)}">${esc(j.machine)}</span>`:''}`}
 function jobsCard(p){return blk('Worker jobs',p.jobs,()=>{const it=p.jobs.items||[];if(!it.length)return '<p class="muted">No jobs</p>';
  const sg=stages(it),run=it.filter(j=>j.result==='running'),fin=it.filter(j=>j.result!=='running');
  const runH=run.map(j=>{const st=sg.slice();if(j.stage&&!st.includes(j.stage))st.push(j.stage);const ci=st.indexOf(j.stage);
@@ -351,10 +358,11 @@ function timelineCard(p){const it=(S.timeline||[]).filter(e=>e.project===p.id||!
 function spark(h,fs,c){if(!h||h.length<2)return '';const t0=h[0].t,t1=h[h.length-1].t||1;
  const path=(f,cl,dash)=>{let d='';h.forEach((p,i)=>{d+=(i?'L':'M')+(84*(p.t-t0)/(t1-t0||1)).toFixed(1)+' '+(24-24*Math.min(100,p[f]||0)/100+1).toFixed(1)});return `<path d="${d}" stroke="${cl}"${dash?' stroke-dasharray="3 3" opacity=".7"':''}/>`};
  return `<svg class="spark" viewBox="0 0 84 26" role="img" aria-label="CPU (solid) and RAM (dashed) over 6 minutes">${path(fs[0],c)}${path(fs[1],'var(--mute)',1)}</svg>`}
-function railRes(){const m=S.machines,Hs=m.history||{};
- const one=(k,x)=>x&&x.status==='ok'?`<div class="rm"><b>${NAMES[k]}</b>${spark(Hs[k],['cpu_pct','ram_used_pct'],COL[k])}<span class="vals">CPU ${Math.round(x.cpu_pct)}% · RAM ${Math.round(x.ram_used_pct)}%${k==='local'?' · swap '+Math.round(x.swap_used_pct)+'%':''}</span></div>`:`<div class="rm"><b>${NAMES[k]}</b><span class="down">unreachable</span></div>`;
- const b=m.worker&&m.worker.battery,bat=b?`<div class="rm"><b>Battery</b><span class="vals">${esc(Math.round(b.percent))}% · ${b.on_charger?'on charger':'on battery'}</span></div>`:'';
- return `<section class="card" aria-label="Resources"><h2>Resources <a class="r" style="margin-left:auto;font-weight:500" href="#resources">Details</a></h2>${one('local',m.local)}${one('worker',m.worker)}${bat}</section>`}
+function railRes(){const ms=mlist();
+ const one=m=>{const x=m.d,dp=x&&num(x.disk_free_pct);
+  return x&&x.status==='ok'?`<div class="rm"><b title="${esc(m.name)}">${esc(m.name)}</b>${spark(m.hist,['cpu_pct','ram_used_pct'],m.color)}<span class="vals">CPU ${Math.round(x.cpu_pct)}% · RAM ${Math.round(x.ram_used_pct)}%${m.local?' · swap '+Math.round(x.swap_used_pct):''}${m.local?'%':''}${dp!=null&&!m.local?' · disk '+dp+'% free':''}</span></div>`:`<div class="rm"><b title="${esc(m.name)}">${esc(m.name)}</b><span class="down">unreachable</span></div>`};
+ const bat=ms.filter(m=>!m.local&&m.d&&m.d.battery&&num(m.d.battery.percent)!=null).map(m=>{const b=m.d.battery;return `<div class="rm"><b title="${esc(m.name)}">${esc(m.name)}</b><span class="vals">battery ${esc(Math.round(b.percent))}% · ${b.on_charger?'on charger':'on battery'}${/not.charging/i.test(b.status)&&b.on_charger?' · not charging':''}</span></div>`}).join('');
+ return `<section class="card" aria-label="Resources"><h2>Resources <a class="r" style="margin-left:auto;font-weight:500" href="#resources">Details</a></h2>${ms.map(one).join('')}${bat}</section>`}
 /* ---- header ---- */
 function healthLine(p){const c=(p.now&&p.now.counts)||{},nr=needRows(p).length,cf=conflicts(p).length;
  const parts=[];if(nr)parts.push([plural(nr,'thing')+' need'+(nr===1?'s':'')+' you',1]);
@@ -363,14 +371,19 @@ function healthLine(p){const c=(p.now&&p.now.counts)||{},nr=needRows(p).length,c
  if(cf)parts.push([plural(cf,'PR')+' with conflicts']);
  if(!parts.length)return '<span class="muted">All quiet</span>';
  return parts.map(x=>x[1]?`<b>${esc(x[0])}</b>`:esc(x[0])).join('<span class="sep">·</span>')}
-function shortAlert(a){const t=String(a.text||''),sw=t.match(/swap is (\d+)%/i);
- if(/swap/i.test(a.id+t)&&sw)return 'Mac swap '+sw[1]+'%';const bt=t.match(/(\d+)%/);
- if(/battery/i.test(a.id)&&bt)return 'Worker battery '+bt[1]+'%';const f=t.split(/[:.]/)[0];return f.length>30?f.slice(0,29)+'…':f}
+function shortAlert(a){const t=String(a.text||''),id=String(a.id||''),sw=t.match(/swap is (\d+)%/i),bt=t.match(/(\d+)%/);
+ if(/swap/i.test(id+t)&&sw)return 'Mac swap '+sw[1]+'%';
+ if(/-battery$/.test(id)&&bt)return id.slice(0,-8)+' battery '+bt[1]+'%';
+ if(/-not-charging$/.test(id))return id.slice(0,-13)+' not charging';
+ if(/-disk$/.test(id)&&bt)return id.slice(0,-5)+' disk '+bt[1]+'% free';
+ if(/-unreachable$/.test(id))return id.slice(0,-12)+' unreachable';
+ const f=t.split(/[:.]/)[0];return f.length>30?f.slice(0,29)+'…':f}
 function alertPills(){return (S.alerts||[]).map(a=>{const l=LV[a.level]||LV.info;return `<span class="pill p-${esc(a.level)}" title="${esc(a.text)}">${l[0]} ${esc(shortAlert(a))}</span>`}).join('')}
-function machinePills(){const out=(S.alerts||[]).map(a=>{const l=LV[a.level]||LV.info;return `<span class="pill p-${esc(a.level)}" title="${esc(a.text)}">${l[0]} ${esc(shortAlert(a))}</span>`});
- const b=S.machines.worker&&S.machines.worker.battery;
- if(b&&b.on_charger&&!(S.alerts||[]).some(a=>/battery/i.test(a.id)))out.push(`<span class="pill p-neu" title="Worker battery ${esc(Math.round(b.percent))}%, on charger">Worker ${esc(Math.round(b.percent))}% on charger</span>`);
- const w=S.machines.worker;if(w&&w.status!=='ok'&&!(S.alerts||[]).some(a=>/worker/i.test(a.id)))out.push('<span class="pill p-critical">■ Worker unreachable</span>');
+function machinePills(){const al=S.alerts||[],out=al.map(a=>{const l=LV[a.level]||LV.info;return `<span class="pill p-${esc(a.level)}" title="${esc(a.text)}">${l[0]} ${esc(shortAlert(a))}</span>`});
+ for(const m of mlist().filter(x=>!x.local)){const n=m.name,d=m.d,b=d&&d.battery;
+  if(al.some(a=>String(a.id).startsWith(n+'-')))continue;
+  if(!d||d.status!=='ok')out.push(`<span class="pill p-critical">■ ${esc(n)} unreachable</span>`);
+  else out.push(`<span class="pill p-neu" title="${esc(n)}${b?' battery '+esc(Math.round(b.percent))+'%':''}${num(d.disk_free_pct)!=null?', disk '+esc(d.disk_free_pct)+'% free':''}">${esc(n)} ${b?esc(Math.round(b.percent))+'%'+(b.on_charger?' on charger':''):'ok'}</span>`)}
  return out.join('')}
 function curProj(){const ps=S.projects||[];let p=ps.find(x=>x.id===projId);if(!p){p=ps[0]||null;if(p)projId=p.id}return p}
 function setHeader(p){const ps=S.projects||[];
@@ -408,7 +421,7 @@ async function showLog(){if(!logOpen)return;const p=document.getElementById('log
   const d=await r.json();pre.textContent=(d.lines&&d.lines.length)?d.lines.join('\n'):'(no matching log lines)'}
  catch(x){pre.textContent='Log unavailable'}}
 /* ---- Resources tab ---- */
-const CH=220,CL=38,CR=104,CT=10,CB=24,GAP=7000,WIN=360000,HOV={};
+const CH=220,CL=38,CR=124,CT=10,CB=24,GAP=7000,WIN=360000,HOV={};
 let RD=null;
 function num(v){return typeof v==='number'&&isFinite(v)?v:null}
 function pc(v){return num(v)==null?'–':Math.round(v)+'%'}
@@ -423,91 +436,96 @@ function pressInfo(p){p=String(p||'');let s=p,sub='';
  return {s,word,sub,ic,cls:s==='warning'?'warn':s==='critical'?'crit':''}}
 function tile(l,v,s,cls,bar){return `<div class="tile${cls?' '+cls:''}"><div class="l">${esc(l)}</div><div class="v">${v}</div><div class="s">${s||''}</div>${bar||''}</div>`}
 function threads(d){return num(d.cores)}
-function card(k){const el=document.getElementById('c-'+k),d=S.machines[k],name=NAMES[k];
- el.style.setProperty('--mc',COL[k]);
+function card(i){const m=MS[i],el=document.getElementById('c-'+i),d=m.d,name=m.name,isW=!m.local;
+ el.style.setProperty('--mc',m.color);
  const dn=d&&d.host&&String(d.host).toLowerCase()!==name.toLowerCase()?`<span class="mm ell" title="${esc(d.host)}">${esc(d.host)}</span>`:'';
  const ok=d&&d.status==='ok',bt=d&&d.battery;
  const spec=d&&num(d.cores)!=null?`${esc(d.os||'')}${d.arch?' / '+esc(d.arch):''} · ${esc(num(d.pcores)!=null?d.pcores:d.cores)} cores / ${esc(d.cores)} threads`:'';
- const batPill=bt&&num(bt.percent)!=null?pill(!bt.on_charger&&bt.percent<40?'warn':'neu',`${bt.on_charger?'⚡':'▮'} ${Math.round(bt.percent)}% · ${bt.on_charger?'on charger':'on battery'}`,'Battery'):'';
+ const nc=bt&&bt.on_charger&&/not.charging/i.test(bt.status||'');
+ const batPill=bt&&num(bt.percent)!=null?pill(nc||!bt.on_charger&&bt.percent<40?'warn':'neu',`${bt.on_charger?'⚡':'▮'} ${Math.round(bt.percent)}% · ${nc?'not charging':bt.on_charger?'on charger':'on battery'}`,'Battery'):'';
  const stat=ok?pill('good','● ok'):pill('crit','■ unreachable');
- let h=`<div class="mt"><h3><span class="dot" style="background:${COL[k]}"></span>${name}</h3>${dn}<span class="mm">${spec}</span>${stat}${batPill}</div>`;
+ const gone=isW?`<span aria-hidden="true">■</span><span>${esc(name)} unreachable — run <code class="mono">worker-ip ${esc(name)}</code> on the Mac</span>`:'<span>No data yet</span>';
+ let h=`<div class="mt"><h3><span class="dot" style="background:${m.color}"></span>${esc(name)}</h3>${dn}<span class="mm">${spec}</span>${stat}${batPill}</div>`;
  el.classList.toggle('stale',!ok);
  if(!d||num(d.cpu_pct)==null&&num(d.ram_total_mb)==null){
-  el.innerHTML=h+`<div class="${ok?'muted':'alertbox'}" role="${ok?'status':'alert'}">${ok?'No data yet':k==='worker'?'<span aria-hidden="true">■</span><span>Worker unreachable — run <code class="mono">worker-ip</code> on the Mac</span>':'<span>No data yet</span>'}</div>`;el.classList.remove('stale');return}
+  el.innerHTML=h+`<div class="${ok?'muted':'alertbox'}" role="${ok?'status':'alert'}">${ok?'No data yet':gone}</div>`;el.classList.remove('stale');return}
  const total=num(d.ram_total_mb)||0,avail=num(d.ram_available_mb),used=avail==null?null:total-avail,usedPct=used==null||!total?num(d.ram_used_pct):100*used/total;
  const sw=num(d.swap_total_mb)||0,swu=num(d.swap_used_mb),swp=sw&&swu!=null?100*swu/sw:0;
  const load=String(d.load||'').split('/').map(v=>parseFloat(v)),l1=load[0],th=threads(d);
  const over=num(l1)!=null&&th&&l1>th,pr=pressInfo(d.mem_pressure);
- const cpu=num(d.cpu_pct);
+ const cpu=num(d.cpu_pct),dp=num(d.disk_free_pct),dg=num(d.disk_free_gb),dt=num(d.disk_total_gb),dl=dp==null?'':dp<10?'crit':dp<15?'warn':'';
  const tiles=
   tile('CPU',pc(cpu),'of all cores',lv(cpu,85,95)==='crit'?'warn':'',meter('CPU '+pc(cpu),cpu,lv(cpu,85,95)))+
   tile('RAM used',`${gb(used)} / ${gb(total)} <small>GB</small>`,pc(usedPct)+' used',lv(usedPct,90,97)?'warn':'',meter('RAM used',usedPct,lv(usedPct,90,97)))+
   tile('Swap',sw?`${gb(swu)} / ${gb(sw)} <small>GB</small>`:'None',sw?(swp>80?'▲ ':'')+Math.round(swp)+'% full':'No swap configured',swp>80?'warn':'',meter('Swap',swp,swp>80?'warn':''))+
   tile('Load 1 / 5 / 15 min',load.every(num)&&load.length>=3?load.map(v=>v.toFixed(1)).join(' · '):'–',num(l1)!=null&&th?`${over?'▲ ':''}load ${l1.toFixed(1)} on ${th} threads`:'',over?'warn':'')+
   tile('Memory pressure',pr.ic?`<span aria-hidden="true" style="color:${pr.s==='normal'?'var(--good)':pr.s==='warning'?'var(--warn)':'var(--crit)'}">${pr.ic}</span> ${esc(pr.word)}`:esc(pr.word),esc(pr.sub),pr.cls)+
-  tile('Disk free',esc(d.disk_free||'–'),'on the main disk');
+  (dp!=null?tile('Disk',`${dg==null?'–':dg} <small>GB free</small>`,`${dl?'▲ ':''}${dp}% free${dt==null?'':' of '+dt+' GB'}`,dl,meter('Disk used '+(100-dp)+'%',100-dp,dl)):tile('Disk free',esc(d.disk_free||'–'),'on the main disk'));
  const comp=total&&used!=null?`<div class="comp"><div class="hd2"><span>RAM composition</span><span>${gb(total)} GB installed</span></div>
   <div class="stack" role="img" aria-label="RAM: ${gb(used)} GB used, ${gb(avail)} GB available"><span class="u" style="width:${Math.min(100,usedPct).toFixed(1)}%"></span></div>
   <div class="legend"><span><span class="dot" style="background:var(--mc)"></span>Used ${gb(used)} GB</span><span><span class="dot av"></span>Available ${gb(avail)} GB</span></div>
   ${sw?`<div class="hd2"><span>Swap</span><span>${gb(swu)} of ${gb(sw)} GB</span></div>${meter('Swap used',swp,swp>80?'warn':'',1)}`:''}</div>`:'';
- const warn=!ok?`<div class="alertbox" role="alert"><span aria-hidden="true">■</span><span>${k==='worker'?'Worker unreachable — run <code class="mono">worker-ip</code> on the Mac':esc(name)+' unreachable'}<small style="display:block;font-weight:500">Last known numbers, greyed out</small></span></div>`:'';
+ const warn=!ok?`<div class="alertbox" role="alert"><span aria-hidden="true">■</span><span>${isW?esc(name)+' unreachable — run <code class="mono">worker-ip '+esc(name)+'</code> on the Mac':esc(name)+' unreachable'}<small style="display:block;font-weight:500">Last known numbers, greyed out</small></span></div>`:'';
  el.innerHTML=h+warn+`<div class="nums"><div class="tiles">${tiles}</div>${comp}</div>`}
-function summary(){const a=S.machines.local,b=S.machines.worker,p=[];
+function summary(){const a=S.machines.local,p=[];
  if(a&&a.status==='ok'){const sp=Math.round(num(a.swap_used_pct)||0),pr=pressInfo(a.mem_pressure);
   if(sp>80||pr.s==='warning'||pr.s==='critical')p.push(`Mac is under memory pressure: swap ${sp}% full${pr.s&&pr.s!=='normal'?', pressure '+pr.s:''}.`);
   else p.push(`Mac has room: ${Math.round(100-(num(a.ram_used_pct)||0))}% RAM free, ${esc(a.cores)} threads.`)}
  else p.push('Mac: no data yet.');
- if(!b||b.status!=='ok')p.push('Worker is unreachable.');
- else if((num(b.cpu_pct)||0)>85)p.push(`Worker is busy: CPU ${Math.round(b.cpu_pct)}%, ${Math.round(100-(num(b.ram_used_pct)||0))}% RAM free, ${esc(b.cores)} threads.`);
- else p.push(`Worker has room: ${Math.round(100-(num(b.ram_used_pct)||0))}% RAM free, ${esc(b.cores)} threads.`);
+ for(const m of MS.filter(x=>!x.local)){const b=m.d,n=m.name;
+  if(!b||b.status!=='ok')p.push(`${n} is unreachable.`);
+  else if((num(b.cpu_pct)||0)>85)p.push(`${n} is busy: CPU ${Math.round(b.cpu_pct)}%, ${Math.round(100-(num(b.ram_used_pct)||0))}% RAM free, ${esc(b.cores)} threads.`);
+  else p.push(`${n} has room: ${Math.round(100-(num(b.ram_used_pct)||0))}% RAM free, ${esc(b.cores)} threads.`)}
  return p.join(' ')}
 function chart(id,field){const svg=document.getElementById(id),W=Math.floor(svg.getBoundingClientRect().width);if(W<120)return;
  svg.setAttribute('viewBox',`0 0 ${W} ${CH}`);
- const all=[...RD.local,...RD.worker].map(p=>p.t);
+ const all=[].concat(...RD).map(p=>p.t);
  if(!all.length){svg.innerHTML=`<text class="ax" x="${W/2}" y="${CH/2}" text-anchor="middle">Collecting samples...</text>`;return}
  const t1=Math.max(...all),t0=t1-WIN,PW=W-CL-CR,x=t=>CL+PW*(t-t0)/(t1-t0),y=v=>CT+(CH-CT-CB)*(1-v/100);
  let g='';for(const v of [0,25,50,75,100])g+=`<line class="gl" x1="${CL}" x2="${W-CR}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${CL-8}" y="${y(v)+4}" text-anchor="end">${v}%</text>`;
  g+=`<text class="ax" x="${CL}" y="${CH-6}">6 min ago</text><text class="ax" x="${CL+PW/2}" y="${CH-6}" text-anchor="middle">3 min</text><text class="ax" x="${W-CR}" y="${CH-6}" text-anchor="end">now</text>`;
  const labels=[];
- for(const k of ['local','worker']){const runs=[];let cur=null,pt=null;
+ MS.forEach((m,k)=>{const runs=[];let cur=null,pt=null;
   for(const p of RD[k]){if(p.t<t0)continue;const v=num(p.d&&p.d[field]);
    if(v==null||(pt!=null&&p.t-pt>GAP)){cur=null}
    if(v!=null){if(!cur){cur=[];runs.push(cur)}cur.push([x(p.t),y(Math.max(0,Math.min(100,v)))])}
    pt=p.t}
-  for(const r of runs){if(r.length>1)g+=`<path class="ln" d="${r.map((q,i)=>(i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)).join('')}" stroke="${COL[k]}"/>`;
-   else g+=`<circle cx="${r[0][0].toFixed(1)}" cy="${r[0][1].toFixed(1)}" r="2" fill="${COL[k]}"/>`}
-  const s=last(k),v=s&&num(s.d&&s.d[field]);if(v!=null&&s.t>=t1-GAP)labels.push({k,v,yy:y(Math.max(0,Math.min(100,v))),py:x(s.t)})}
+  for(const r of runs){if(r.length>1)g+=`<path class="ln" d="${r.map((q,i)=>(i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)).join('')}" stroke="${m.color}"/>`;
+   else g+=`<circle cx="${r[0][0].toFixed(1)}" cy="${r[0][1].toFixed(1)}" r="2" fill="${m.color}"/>`}
+  const s=last(k),v=s&&num(s.d&&s.d[field]);if(v!=null&&s.t>=t1-GAP)labels.push({k,v,yy:y(Math.max(0,Math.min(100,v))),py:x(s.t)})});
  labels.sort((a,b)=>a.yy-b.yy);const ly=labels.map(l=>l.yy);
- if(labels.length===2&&ly[1]-ly[0]<16){const m=(ly[0]+ly[1])/2;ly[0]=m-8;ly[1]=m+8}
- labels.forEach((l,i)=>{g+=`<circle cx="${l.py.toFixed(1)}" cy="${l.yy.toFixed(1)}" r="3.5" fill="${COL[l.k]}" stroke="var(--card)" stroke-width="1.5"/><circle cx="${W-CR+12}" cy="${ly[i]}" r="4" fill="${COL[l.k]}"/><text class="lab" x="${W-CR+22}" y="${ly[i]+4}">${NAMES[l.k]} ${Math.round(l.v)}%</text>`});
- g+=`<g id="${id}-h" style="display:none"><line id="${id}-x" y1="${CT}" y2="${CH-CB}" stroke="var(--mute)" stroke-width="1" stroke-dasharray="3 3"/><circle id="${id}-m0" r="4.5" fill="${COL.local}" stroke="var(--card)" stroke-width="2"/><circle id="${id}-m1" r="4.5" fill="${COL.worker}" stroke="var(--card)" stroke-width="2"/></g><rect x="${CL}" y="${CT}" width="${PW}" height="${CH-CT-CB}" fill="transparent" id="${id}-hit"/>`;
+ for(let i=1;i<ly.length;i++)ly[i]=Math.max(ly[i],ly[i-1]+14);
+ for(let i=ly.length-1;i>=0;i--)ly[i]=Math.min(ly[i],i===ly.length-1?CH-CB:ly[i+1]-14);
+ labels.forEach((l,i)=>{const c=MS[l.k].color;g+=`<circle cx="${l.py.toFixed(1)}" cy="${l.yy.toFixed(1)}" r="3.5" fill="${c}" stroke="var(--card)" stroke-width="1.5"/><circle cx="${W-CR+12}" cy="${ly[i].toFixed(1)}" r="4" fill="${c}"/><text class="lab" x="${W-CR+22}" y="${(ly[i]+4).toFixed(1)}">${esc(shortName(MS[l.k].name))} ${Math.round(l.v)}%</text>`});
+ g+=`<g id="${id}-h" style="display:none"><line id="${id}-x" y1="${CT}" y2="${CH-CB}" stroke="var(--mute)" stroke-width="1" stroke-dasharray="3 3"/>${MS.map((m,i)=>`<circle id="${id}-m${i}" r="4.5" fill="${m.color}" stroke="var(--card)" stroke-width="2"/>`).join('')}</g><rect x="${CL}" y="${CT}" width="${PW}" height="${CH-CT-CB}" fill="transparent" id="${id}-hit"/>`;
  svg.innerHTML=g;
  const tip=document.getElementById('tip'),hg=document.getElementById(id+'-h');
  function show(cx,cy){const r=svg.getBoundingClientRect(),sx=Math.max(CL,Math.min(W-CR,cx-r.left)),t=t0+(sx-CL)/PW*(t1-t0);let rows='';
   hg.style.display='';const xl=document.getElementById(id+'-x');xl.setAttribute('x1',sx);xl.setAttribute('x2',sx);
-  ['local','worker'].forEach((k,i)=>{let best=null;for(const p of RD[k])if(!best||Math.abs(p.t-t)<Math.abs(best.t-t))best=p;
-   const v=best&&Math.abs(best.t-t)<=GAP?num(best.d&&best.d[field]):null,m=document.getElementById(`${id}-m${i}`);
-   if(v==null)m.style.display='none';else{m.style.display='';m.setAttribute('cx',x(best.t));m.setAttribute('cy',y(Math.max(0,Math.min(100,v))))}
-   rows+=`<div><span class="dot" style="background:${COL[k]}"></span> ${NAMES[k]}: <b style="display:inline;color:var(--ink)">${v==null?'no data':Math.round(v)+'%'}</b></div>`});
+  MS.forEach((m,i)=>{let best=null;for(const p of RD[i])if(!best||Math.abs(p.t-t)<Math.abs(best.t-t))best=p;
+   const v=best&&Math.abs(best.t-t)<=GAP?num(best.d&&best.d[field]):null,mk=document.getElementById(`${id}-m${i}`);
+   if(v==null)mk.style.display='none';else{mk.style.display='';mk.setAttribute('cx',x(best.t));mk.setAttribute('cy',y(Math.max(0,Math.min(100,v))))}
+   rows+=`<div><span class="dot" style="background:${m.color}"></span> ${esc(m.name)}: <b style="display:inline;color:var(--ink)">${v==null?'no data':Math.round(v)+'%'}</b></div>`});
   tip.innerHTML=`<b>${esc(new Date(t).toLocaleTimeString([],{hour12:false}))}</b>`+rows;tip.style.display='block';
   const tw=tip.offsetWidth;tip.style.left=(cx+16+tw>window.innerWidth?cx-tw-16:cx+16)+'px';tip.style.top=(cy+12)+'px'}
  function hide(){delete HOV[id];hg.style.display='none';tip.style.display='none'}
  const hit=document.getElementById(id+'-hit');
  hit.onmousemove=e=>{HOV[id]=[e.clientX,e.clientY];show(e.clientX,e.clientY)};hit.onmouseleave=hide;
  if(HOV[id])show(HOV[id][0],HOV[id][1])}
-function legend(id){document.getElementById(id).innerHTML=['local','worker'].map(k=>`<span><span class="dot" style="background:${COL[k]}"></span>${NAMES[k]}</span>`).join('')}
-function table(){const a=S.machines.local||{},b=S.machines.worker||{};
+function legend(id){document.getElementById(id).innerHTML=MS.map(m=>`<span><span class="dot" style="background:${m.color}"></span>${esc(m.name)}</span>`).join('')}
+function table(){
  const rows=[['Status',m=>m.status],['Host',m=>m.host],['OS',m=>m.os],['Cores / threads',m=>num(m.cores)!=null?m.pcores+' / '+m.cores:null],['CPU %',m=>num(m.cpu_pct)!=null?m.cpu_pct:null],['Load 1/5/15',m=>m.load],
   ['RAM total (GB)',m=>gb(m.ram_total_mb)],['RAM available (GB)',m=>gb(m.ram_available_mb)],['RAM used %',m=>m.ram_used_pct],['Swap used / total (GB)',m=>num(m.swap_total_mb)!=null?gb(m.swap_used_mb)+' / '+gb(m.swap_total_mb):null],
-  ['Memory pressure',m=>m.mem_pressure],['Disk free',m=>m.disk_free],['Battery',m=>m.battery?Math.round(m.battery.percent)+'% '+(m.battery.on_charger?'on charger':'on battery'):null]];
- let h='<table><caption class="muted" style="text-align:left;font-size:12px;padding-bottom:6px">Latest sample, both machines</caption><thead><tr><th scope="col">Measure</th><th scope="col">Mac</th><th scope="col">Worker</th></tr></thead><tbody>';
+  ['Memory pressure',m=>m.mem_pressure],['Disk free',m=>m.disk_free],['Disk free %',m=>num(m.disk_free_pct)!=null?m.disk_free_pct+'%':null],['Battery',m=>m.battery?Math.round(m.battery.percent)+'% '+(m.battery.on_charger?'on charger':'on battery'):null]];
+ let h='<table><caption class="muted" style="text-align:left;font-size:12px;padding-bottom:6px">Latest sample, every machine</caption><thead><tr><th scope="col">Measure</th>'+MS.map(m=>`<th scope="col">${esc(m.name)}</th>`).join('')+'</tr></thead><tbody>';
  const f=(m,fn)=>{const v=fn(m);return v==null||v===''||v==='–'?'–':esc(v)};
- for(const [n,fn] of rows)h+=`<tr><th scope="row">${esc(n)}</th><td>${f(a,fn)}</td><td>${f(b,fn)}</td></tr>`;document.getElementById('tbl').innerHTML=h+'</tbody></table>'}
-function renderRes(){const h=S.machines.history||{};RD={};
- for(const k of ['local','worker'])RD[k]=(h[k]||[]).map(p=>({t:p.t,d:{cpu_pct:p.cpu_pct,ram_used_pct:p.ram_used_pct}}));
+ for(const [n,fn] of rows)h+=`<tr><th scope="row">${esc(n)}</th>${MS.map(m=>`<td>${f(m.d||{},fn)}</td>`).join('')}</tr>`;document.getElementById('tbl').innerHTML=h+'</tbody></table>'}
+function renderRes(){MS=mlist();RD=MS.map(m=>(m.hist||[]).map(p=>({t:p.t,d:{cpu_pct:p.cpu_pct,ram_used_pct:p.ram_used_pct}})));
+ const box=document.getElementById('machines'),key=MS.map(m=>m.name).join('|');
+ if(box.dataset.k!==key){box.dataset.k=key;box.innerHTML=MS.map((m,i)=>`<section class="card mc" id="c-${i}" aria-label="${esc(m.name)}"></section>`).join('')}
  document.getElementById('rsum').textContent=summary();
  document.getElementById('rpills').innerHTML=alertPills();
- card('local');card('worker');chart('cpu','cpu_pct');chart('ram','ram_used_pct');table()}
+ MS.forEach((m,i)=>card(i));legend('lg-cpu');legend('lg-ram');chart('cpu','cpu_pct');chart('ram','ram_used_pct');table()}
 /* ---- tabs, polling ---- */
 function tab(name){const r=name==='resources';view=name;
  document.getElementById('v-cc').hidden=r;document.getElementById('v-res').hidden=!r;
@@ -520,7 +538,7 @@ async function tick(){try{const r=await fetch('/api/state');if(!r.ok)throw new E
   renderCC();renderRes();if(logOpen)showLog();
   document.getElementById('age').textContent='Updated '+new Date().toLocaleTimeString([], {hour12:false})}
  catch(e){document.getElementById('stopped').hidden=false;document.getElementById('age').textContent='Server stopped'}}
-legend('lg-cpu');legend('lg-ram');tab(location.hash==='#resources'?'resources':'cc');
+tab(location.hash==='#resources'?'resources':'cc');
 window.addEventListener('hashchange',()=>tab(location.hash==='#resources'?'resources':'cc'));
 window.addEventListener('resize',()=>{if(S){setHeader(curProj());if(view==='resources')renderRes()}});
 tick();setInterval(tick,5000);

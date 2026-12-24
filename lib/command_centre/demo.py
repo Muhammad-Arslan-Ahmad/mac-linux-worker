@@ -4,7 +4,7 @@ import random
 import time
 from datetime import datetime
 
-VERSION = "1.1.0"
+from . import VERSION
 
 
 def _iso(ts):
@@ -171,7 +171,12 @@ def build_state(now_epoch_seconds):
     now = float(now_epoch_seconds)
     local = _machine("mac", "macOS-13.7", 8, 4, 41, "2.8/3.1/3.2", 16384, 4886, 14336, 12689, "normal", "278Gi")
     worker = _machine("worker", "Ubuntu-26.04", 8, 8, 78, "5.9/5.2/4.1", 30720, 18000, 8192, 120, "normal", "410Gi")
-    worker["battery"] = {"percent": 38, "status": "Discharging", "on_charger": False}
+    worker.update(name="worker", disk_total_gb=468, disk_free_gb=39, disk_free_pct=8,
+                  battery={"percent": 96, "status": "Charging", "on_charger": True})
+    worker2 = _machine("worker2", "Ubuntu-26.04", 8, 8, 22, "1.2/1.5/1.4", 30720, 25200, 8192, 0, "normal", "380Gi")
+    worker2.update(name="worker2", disk_total_gb=468, disk_free_gb=380, disk_free_pct=81,
+                   battery={"percent": 100, "status": "Not charging", "on_charger": True})
+    local.update(disk_total_gb=233, disk_free_gb=116, disk_free_pct=50)
     web, api = _web(now), _api(now)
     tl = [
         (20, "web-app", "Agent \"Cart API client\" resumed."),
@@ -188,10 +193,13 @@ def build_state(now_epoch_seconds):
     ]
     return {
         "version": VERSION, "generated_at": _iso(now), "demo": True,
-        "machines": {"local": local, "worker": worker,
-                     "history": {"local": _history(now, 40, 12, 70, 1), "worker": _history(now, 75, 15, 41, 2)}},
-        "alerts": [{"id": "worker-battery", "level": "warning",
-                    "text": "Worker on battery at 38% and discharging: plug it in.", "since": _iso(now - 600)}],
+        "machines": {"local": local, "worker": worker, "workers": [worker, worker2],
+                     "history": {"local": _history(now, 40, 12, 70, 1), "worker": _history(now, 75, 15, 41, 2),
+                                 "workers": {"worker": _history(now, 75, 15, 41, 2), "worker2": _history(now, 24, 8, 18, 3)}}},
+        "alerts": [{"id": "worker-disk", "level": "critical",
+                    "text": "worker disk 8% free: run rrun prune --on worker", "since": _iso(now - 900)},
+                   {"id": "worker2-not-charging", "level": "warning",
+                    "text": "worker2 is plugged in but not charging: check the charger", "since": _iso(now - 600)}],
         "projects": [web, api],
         "timeline": [{"t": _iso(now - s), "project": p, "text": x} for s, p, x in tl],
     }

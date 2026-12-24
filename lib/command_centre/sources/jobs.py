@@ -12,7 +12,7 @@ TAIL = 300
 KEEP_LINES = 200
 MAX_RESOLVE_PER_POLL = 8
 NAME_OK = re.compile(r"^[A-Za-z0-9._-]+$")
-LS_LINE = re.compile(r"^(\S+)\s+(running|stopped|done exit=(\d+))(?:\s+(.*))?$")
+LS_LINE = re.compile(r"^(?:(?P<machine>[A-Za-z0-9._-]+)\s+)?(?P<name>\S+)\s+(?P<state>running|stopped|done exit=(?P<exit>\d+))(?:\s+(?P<cmd>.*))?$")
 GENERIC_EXIT = re.compile(r"^# exit=(?P<code>\d+)\b")
 GENERIC_PASSED = re.compile(r"(?P<passed>\d+) passed")
 GENERIC_FAILED = re.compile(r"FAILED")
@@ -28,7 +28,12 @@ def rrun_cmd():
 
 
 def _env(host):
-    return dict(os.environ, RHOST=host)
+    """RHOST=host limits rrun to one worker; host None means every worker in machines.conf."""
+    env = dict(os.environ)
+    env.pop("RHOST", None)
+    if host:
+        env["RHOST"] = host
+    return env
 
 
 def ls_text(host, max_age=8.0):
@@ -48,9 +53,10 @@ def parse_ls(text):
         m = LS_LINE.match(line.strip())
         if not m:
             continue
-        s = m.group(2)
-        out.append({"name": m.group(1), "state": "done" if s.startswith("done") else s,
-                    "exit": int(m.group(3)) if m.group(3) is not None else None})
+        s = m.group("state")
+        out.append({"name": m.group("name"), "machine": m.group("machine"),
+                    "state": "done" if s.startswith("done") else s,
+                    "exit": int(m.group("exit")) if m.group("exit") is not None else None})
     return out
 
 
@@ -148,7 +154,8 @@ class JobsSource(object):
         return bool(self.project.job_prefix)
 
     def _resolve(self, j, now):
-        text = run_cmd([rrun_cmd(), "log", j["name"]], timeout=10, env=_env(self.host))
+        on = ["--on", j["machine"]] if j.get("machine") else []
+        text = run_cmd([rrun_cmd(), "log"] + on + [j["name"]], timeout=10, env=_env(self.host))
         info = analyse_log(text, self.project.job_patterns)
         start, finish = info["start"], info["finish"]
         if j["state"] == "running":
@@ -156,7 +163,7 @@ class JobsSource(object):
         else:
             runtime = int(finish - start) if start and finish else None
         result, summary = summarize(info, j["state"], j["exit"], runtime)
-        return {"name": j["name"], "state": j["state"], "exit": j["exit"], "result": result, "summary": summary,
+        return {"name": j["name"], "machine": j.get("machine"), "state": j["state"], "exit": j["exit"], "result": result, "summary": summary,
                 "stage": sanitize.mask(info["stage"], 60) or None, "step": sanitize.mask(info["step"], 60) or None,
                 "started_at": iso(start), "runtime_s": runtime, "_lines": info["lines"],
                 "_start": start, "_finish": finish}

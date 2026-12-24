@@ -29,6 +29,19 @@ if [ "$(uname -s)" = Darwin ]; then
   esac
   disk_free=$(df -h / | awk 'NR==2 {print $4}')
   os="macOS-$(sw_vers -productVersion)"
+  pm=$(pmset -g batt 2>/dev/null || true)
+  battery_pct=$(printf '%s\n' "$pm" | grep -o '[0-9]*%' | head -1 | tr -d %)
+  case "$pm" in
+    *"'AC Power'"*) on_charger=yes ;; *"'Battery Power'"*) on_charger=no ;; *) on_charger=unknown ;;
+  esac
+  case "$(printf '%s\n' "$pm" | grep InternalBattery)" in
+    "") battery_status=none ;;
+    *"not charging"*) battery_status=Not_charging ;;
+    *discharging*) battery_status=Discharging ;;
+    *charging*) battery_status=Charging ;;
+    *charged*) battery_status=Full ;;
+    *) battery_status=Unknown ;;
+  esac
 else
   host=$(hostname -s)
   cores=$(nproc)
@@ -51,11 +64,33 @@ else
   fi
   disk_free=$(df -h --output=avail / | tail -1 | tr -d ' ')
   os=$(. /etc/os-release 2>/dev/null && printf '%s' "${NAME// /}-${VERSION_ID:-?}")
+  battery_pct=""; battery_status=none; on_charger=""
+  for b in /sys/class/power_supply/BAT*; do
+    [ -r "$b/capacity" ] || continue
+    battery_pct=$(tr -dc '0-9' < "$b/capacity")
+    battery_status=$(tr ' ' '_' < "$b/status" 2>/dev/null)
+    break
+  done
+  case "$battery_status" in Charging|Discharging|Full|Not_charging|Unknown|none) ;; *) battery_status=Unknown ;; esac
+  for a in /sys/class/power_supply/*; do
+    [ "$(cat "$a/type" 2>/dev/null)" = Mains ] || continue
+    if [ "$(cat "$a/online" 2>/dev/null)" = 1 ]; then on_charger=yes; else on_charger=no; fi
+    break
+  done
+  if [ -z "$on_charger" ]; then
+    case "$battery_status" in Charging|Full|Not_charging) on_charger=yes ;; Discharging) on_charger=no ;; *) on_charger=unknown ;; esac
+  fi
 fi
+# disk numbers for "/" (free = available to a normal user), same on both systems
+read -r disk_total_gb disk_free_gb disk_free_pct <<EOF_DF
+$(df -Pk / | awk 'NR==2 {t = $3 + $4; printf "%d %d %d", t / 1048576, $4 / 1048576, (t > 0 ? $4 * 100 / t : 0)}')
+EOF_DF
 
 kv host "$host"; kv os "$os"; kv arch "$(uname -m)"
 kv cores "$cores"; kv pcores "$pcores"; kv cpu_pct "$cpu"; kv load "$load"
 kv ram_total_mb "$total_mb"; kv ram_available_mb "$avail_mb"
 kv swap_total_mb "${swap_total:-0}"; kv swap_used_mb "${swap_used:-0}"
 kv mem_pressure "$pressure"; kv disk_free "$disk_free"
+kv disk_total_gb "$disk_total_gb"; kv disk_free_gb "$disk_free_gb"; kv disk_free_pct "$disk_free_pct"
+kv battery_pct "${battery_pct:-none}"; kv battery_status "$battery_status"; kv on_charger "$on_charger"
 printf '\n'

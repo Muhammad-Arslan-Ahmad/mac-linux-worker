@@ -17,6 +17,33 @@ def default_config_dir():
     return os.environ.get("COMMAND_CENTRE_CONFIG_DIR") or os.path.expanduser("~/.config/command-centre/projects")
 
 
+MACHINE_NAME = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._-]*$")
+WORKERS_LINE = re.compile(r"""^\s*(?:export\s+)?WORKERS=(?:"([^"]*)"|'([^']*)'|(\S*))\s*(?:#.*)?$""")
+
+
+def machines_conf():
+    return os.environ.get("COMMAND_CENTRE_MACHINES_CONF") or os.path.expanduser("~/.config/mac-linux-worker/machines.conf")
+
+
+def load_workers(path=None):
+    """Worker ssh aliases from machines.conf (`WORKERS="a b c"`, read as text, never run). Missing or empty: ["worker"]."""
+    path = path or machines_conf()
+    try:
+        with open(path) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return ["worker"]
+    names = []
+    for ln in lines:
+        m = WORKERS_LINE.match(ln)
+        if m:
+            names = next(g for g in m.groups() if g is not None).split()
+    for n in names:
+        if not MACHINE_NAME.match(n):
+            raise ValueError("%s: bad machine name %r (letters, digits, . _ - only, not starting with -)" % (path, n))
+    return names or ["worker"]
+
+
 def state_dir():
     return os.environ.get("COMMAND_CENTRE_STATE_DIR") or os.path.expanduser("~/.local/state/command-centre")
 

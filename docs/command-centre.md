@@ -19,7 +19,7 @@ you**, for one or more projects. It runs on your Mac at http://127.0.0.1:8765 an
 | Part | Where the data comes from |
 |---|---|
 | Summary line, **Needs you** | Your project's needs-you file (unchecked `- [ ]` items) plus the alerts below |
-| Alerts | Worker unreachable, worker on battery below a threshold, Mac swap nearly full, a job failed, an agent idle too long, a PR with conflicts |
+| Alerts | A worker unreachable, a worker low on disk (under 15% free warning, under 10% critical), a worker on battery below a threshold, a worker plugged in but not charging, Mac swap nearly full, a job failed, an agent idle too long, a PR with conflicts |
 | Waves board | A small JSON file your lead maintains: waves → packages → phase |
 | Agents | Claude Code transcripts on this Mac: lead sessions and their subagents, state (running, waiting, idle, finished), what each is doing now, tokens and a relative cost |
 | Worker jobs | `rrun ls` and the job logs on the worker, turned into plain words ("FULL check · step test · 4 min", "FAILED: test (see log)") |
@@ -27,7 +27,7 @@ you**, for one or more projects. It runs on your Mac at http://127.0.0.1:8765 an
 | Reviews | The newest review/evidence folders, each with an "Open in VS Code" link |
 | Tickets | The output of a command you name (for example a ticket tool's `list --json`) |
 | Timeline | What changed in the last two hours, kept across restarts |
-| Resources tab | CPU, RAM, swap, load, memory pressure, disk and battery for the Mac and the worker, with six-minute charts |
+| Resources tab | CPU, RAM, swap, load, memory pressure, disk (with free GB) and battery for the Mac and every worker in `~/.config/mac-linux-worker/machines.conf` (one card each), with six-minute charts that draw one line per machine. `--host NAME` watches just that one worker |
 
 ## Start it
 
