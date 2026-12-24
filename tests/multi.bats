@@ -224,13 +224,13 @@ teardown() {
   rrun clean "$fin"
 }
 
-@test "--on rejects glob characters, and all is refused outside ls and prune" {
+@test "--on rejects glob characters, and all is refused outside ls, prune and gc" {
   run rrun clean nothing --on '*'
   [ "$status" -ne 0 ]
   [[ "$output" == *"bad --on value"* ]]
   run rrun clean nothing --on all
   [ "$status" -ne 0 ]
-  [[ "$output" == *"--on all works only with ls and prune"* ]]
+  [[ "$output" == *"--on all works only with ls, prune and gc"* ]]
   run rrun ls --on auto
   [ "$status" -ne 0 ]
   [[ "$output" == *"--on auto works only with run"* ]]

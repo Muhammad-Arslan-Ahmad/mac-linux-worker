@@ -24,11 +24,13 @@ The worker setup script's SHA-256 for each release is in the release notes and i
   - A dead shared ssh connection (stale ControlMaster socket) is removed before each `rrun` and `rstat` command.
   - `rstat --wait [--timeout N] [--on NAME]` blocks until the workers answer (exit 75 on timeout).
   - `RRUN_CONNECT_TIMEOUT` (15 s, was 5) and `MLW_CONNECT_TIMEOUT` (8 s for `rstat`, was 3) set the ssh connect timeouts.
+- `rrun run --clean` (or `RRUN_AUTOCLEAN=1`): remove a job's work dir and wip ref after it ends; `rrun gc --older DUR --prefix REGEX [--on NAME|all] [--dry-run]`: remove finished jobs by age and name; `rrun clean`, `prune` and `gc` remove root-owned files through a throwaway root container (`RRUN_ROOT_IMAGE`) when plain `rm` fails.
 - **Worker self-maintenance.** An hourly timer (`mlw-maintain.timer`) removes old job copies and, when disk is low, unused Docker cache. Settings: `/etc/mac-linux-worker/maintain.conf`; `maintain.sh --dry-run` shows what it would remove.
 - `smartmontools` on the worker, for disk health (`sudo smartctl -H /dev/<disk>`).
 - Setup guide: "Add another worker", "Choosing a worker", "Keeping workers healthy", "Upgrade an existing worker", and new troubleshooting rows.
 
 ### Changed
+- `rrun clean`, `prune` and `gc` prune the shared bare repo with `--expire=2.hours.ago` instead of `now`, so another job's fresh unreferenced objects are not deleted.
 - **Safer power.** The worker can sleep again (sleep targets are no longer masked). The closed lid is ignored only on the charger; on battery it suspends. An empty battery now ends in a clean shutdown.
 - The command centre shows the version from `VERSION`.
 - Re-running the worker setup upgrades an existing worker and is safe to repeat.

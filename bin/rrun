@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # rrun: run heavy commands on a worker, from a git snapshot of the current repo.
-#   rrun run [-n NAME] [-r] [-m SIZE] [--on NAME|auto] -- COMMAND...   start a detached job
+#   rrun run [-n NAME] [-r] [-m SIZE] [--on NAME|auto] [--clean] -- COMMAND...   start a detached job
 #   rrun ls [--on NAME]                                list jobs on every worker (or one) and their state
 #   rrun log NAME [-f]                                 show (or follow) a job's log
 #   rrun wait NAME                                     wait for a job; exit with its exit code (75: worker unreachable)
 #   rrun status NAME                                   running | done exit=N | stopped | unknown(unreachable)
 #   rrun fetch NAME                                    bring results/NAME back (jobs started with -r)
 #   rrun stop NAME                                     stop a running job
-#   rrun clean NAME                                    delete a job's worktree and files
+#   rrun clean NAME                                    delete a job's worktree and files (root-owned files too)
 #   rrun prune [--on NAME|all] [--older HOURS]         delete the work/ copy of finished jobs (default 24 h)
+#   rrun gc --older DUR --prefix REGEX [--on NAME|all] [--dry-run]
+#                                                      delete FINISHED jobs older than DUR (30m, 2h, 7d) whose name matches
 #   rrun --version                                     print the version
 # Workers: ~/.config/mac-linux-worker/machines.conf (WORKERS="worker worker2"; the first is the default).
 # Env: RHOST (use only this ssh alias), RRUN_NS (namespace of this Mac's jobs on the workers),
 #   RRUN_CONNECT_TIMEOUT (ssh connect timeout, default 15 s), RRUN_WAIT_GRACE (how long wait rides out a dropped worker, default 180 s).
+#   RRUN_AUTOCLEAN=1 is the same as run --clean (after the job ends and its -r branch is saved, delete its work dir and wip ref;
+#   the log, exit code and cmd stay). RRUN_ROOT_IMAGE: small image for the root-owned-files fallback (default alpine:latest).
 # A worker that cannot be reached prints "rrun: worker unreachable: NAME" and exits 75 (never 0, never an empty result).
 # Commands that take a job NAME find the worker in ~/.local/state/mac-linux-worker/jobs.tsv, or ask every worker; --on forces one.
 # Based on the Linux-to-Linux worker runbook; this copy runs on macOS (bash 3.2 or 5) as well as Linux.
@@ -28,6 +32,9 @@ REG="$STATE_DIR/jobs.tsv"
 PROBE="$(dirname "$(readlink "$0" 2>/dev/null || echo "$0")")/wprobe"
 [ -f "$PROBE" ] || PROBE="$HOME/bin/wprobe"
 die() { echo "rrun: $*" >&2; exit 1; }
+if [ -n "${RRUN_ROOT_IMAGE:-}" ]; then
+  { [[ "$RRUN_ROOT_IMAGE" =~ ^[A-Za-z0-9._/:@-]+$ ]] && [[ "$RRUN_ROOT_IMAGE" != -* ]]; } || die "bad RRUN_ROOT_IMAGE: $RRUN_ROOT_IMAGE"
+fi
 
 load_workers() {
   local f="$CONF_DIR/machines.conf" w
@@ -118,6 +125,18 @@ rj_all() {         # every job folder: ~/jobs/NAME (legacy, holds cmd or log) an
     else for e in "$d"*/; do if [ -d "$e" ]; then echo "${e%/}"; fi; done; fi
   done
 }
+rm_tree() {        # remove a job path under ~/jobs (either layout), even when containers left root-owned files in it
+  local p=$1 img=${RRUN_ROOT_IMAGE:-alpine:latest}
+  rm -rf -- "$p" 2>/dev/null || true
+  [ ! -e "$p" ] && return 0
+  case "$p" in "$HOME"/jobs/*) ;; *) echo "rrun: refusing to remove outside ~/jobs: $p" >&2; return 1 ;; esac
+  case "/$p/" in */../*|*/./*) echo "rrun: refusing a path with . or .. parts: $p" >&2; return 1 ;; esac
+  { [[ "$img" =~ ^[A-Za-z0-9._/:@-]+$ ]] && [[ "$img" != -* ]]; } || { echo "rrun: bad RRUN_ROOT_IMAGE: $img" >&2; return 1; }
+  command -v docker >/dev/null 2>&1 || { echo "rrun: cannot remove $p (root-owned files) and docker is not available" >&2; return 1; }
+  echo "rrun: plain rm failed for $p; removing through a throwaway root container" >&2
+  docker run --rm --user root --entrypoint rm -v "$HOME/jobs:/j" "$img" -rf -- "/j/${p#"$HOME"/jobs/}" || true
+  [ ! -e "$p" ]
+}
 remote_has() { rj_find "$1" "$2" >/dev/null; }
 remote_name_free() {
   if rj_find "$1" "$2" >/dev/null || tmux has-session -t "rrun-$2" 2>/dev/null; then return 1; fi
@@ -125,14 +144,15 @@ remote_name_free() {
 }
 remote_start() {
   set -e
-  ns=$1; name=$2; proj=$3; commit=$4; collect=$5; mem=$6; cmdline=$7
+  ns=$1; name=$2; proj=$3; commit=$4; collect=$5; mem=$6; cmdline=$7; autoclean=${8:-0}
   command -v tmux >/dev/null || { echo "tmux is not installed on the worker" >&2; exit 1; }
   bare="$HOME/repos/$ns/$proj.git"; job="$HOME/jobs/$ns/$name"; wt="$job/work"
   remote_name_free "$ns" "$name" || { echo "job $name already exists on the worker" >&2; exit 1; }
   mkdir -p "$job"
   git -C "$bare" worktree add -q --detach "$wt" "$commit"
   printf '%s\n' "$cmdline" > "$job/cmd"
-  printf 'wt=%q\nbare=%q\nname=%q\ncollect=%q\n' "$wt" "$bare" "$name" "$collect" > "$job/meta"
+  printf 'wt=%q\nbare=%q\nname=%q\ncollect=%q\nautoclean=%q\nRRUN_ROOT_IMAGE=%q\n' "$wt" "$bare" "$name" "$collect" "$autoclean" "${RRUN_ROOT_IMAGE:-alpine:latest}" > "$job/meta"
+  declare -f rm_tree > "$job/lib.sh"
   cat > "$job/run.sh" <<'RUNEOF'
 #!/usr/bin/env bash
 job=$(dirname "$(readlink -f "$0")")
@@ -151,6 +171,17 @@ cd "$wt"
   fi
   echo "$rc" > "$job/exit"
 } >> "$job/log" 2>&1
+if [ "${autoclean:-0}" = 1 ]; then
+  . "$job/lib.sh"
+  cd "$job"
+  {
+    # the result branch (if any) is already written above; log, exit and cmd stay
+    rm_tree "$wt" && echo "# autoclean: work dir removed" || echo "# autoclean: work dir NOT fully removed; run: rrun clean $name"
+    git -C "$bare" worktree prune 2>/dev/null || true
+    git -C "$bare" update-ref -d "refs/heads/wip/$name" 2>/dev/null || true
+    git -C "$bare" prune --expire=2.hours.ago 2>/dev/null || true
+  } >> "$job/log" 2>&1
+fi
 RUNEOF
   chmod +x "$job/run.sh"
   if [ -n "$mem" ]; then
@@ -195,9 +226,12 @@ remote_clean() {
     [ -d "$b" ] || continue
     if [ -d "$b/worktrees" ]; then git -C "$b" worktree remove --force "$job/work" 2>/dev/null || true; fi
     git -C "$b" update-ref -d "refs/heads/wip/$2" 2>/dev/null || true
-    git -C "$b" prune --expire=now 2>/dev/null || true   # drop the job's loose snapshot objects now
+    git -C "$b" prune --expire=2.hours.ago 2>/dev/null || true   # never "now": a shared bare repo may hold another job's fresh objects
   done
-  rm -rf -- "$job"
+  rm_tree "$job" || exit 1
+  for b in "$HOME"/repos/*.git "$HOME"/repos/*/*.git; do
+    if [ -d "$b" ]; then git -C "$b" worktree prune 2>/dev/null || true; fi
+  done
 }
 remote_prune() {   # hours: delete work/ of finished, not running jobs whose exit file is at least that old
   local hours=$1 now d n m cnt=0 b
@@ -208,18 +242,34 @@ remote_prune() {   # hours: delete work/ of finished, not running jobs whose exi
     if tmux has-session -t "rrun-$n" 2>/dev/null; then continue; fi
     m=$(stat -c %Y "$d/exit") || continue
     [ $((now - m)) -ge $((hours * 3600)) ] || continue
-    rm -rf -- "$d/work" && cnt=$((cnt + 1))
+    rm_tree "$d/work" && cnt=$((cnt + 1))
   done < <(rj_all)
   for b in "$HOME"/repos/*.git "$HOME"/repos/*/*.git; do
     if [ -d "$b" ]; then git -C "$b" worktree prune 2>/dev/null || true; fi
   done
   echo "removed $cnt old job copies, free now $(df -h --output=avail "$HOME" | tail -1 | tr -d ' ')"
 }
+remote_gc() {      # remove FINISHED jobs (exit file, no tmux session) of this namespace (or legacy) older than $2 seconds, name matching $3
+  local ns=$1 secs=$2 re=$3 dry=$4 now d jn age n=0
+  now=$(date +%s)
+  while read -r d; do
+    jn=$(basename "$d")
+    [ "$(rj_find "$ns" "$jn")" = "$d" ] || continue
+    [[ "$jn" =~ $re ]] || continue
+    [ -f "$d/exit" ] || continue
+    if tmux has-session -t "rrun-$jn" 2>/dev/null; then continue; fi
+    age=$(( now - $(stat -c %Y "$d/exit") ))
+    [ "$age" -ge "$secs" ] || continue
+    if [ "$dry" = 1 ]; then echo "would remove $jn"; elif ( remote_clean "$ns" "$jn" ); then echo "removed $jn"; else echo "FAILED to remove $jn"; fi
+    n=$((n + 1))
+  done < <(rj_all)
+  echo "gc: $n job(s) $([ "$dry" = 1 ] && echo matched || echo removed)"
+}
 # ---- end of worker code ----
 
 RX() {             # RX FUNCTION ARGS...: run one of the functions above on $HOST, every argument %q-quoted
   local fn=$1; shift
-  R bash -s <<<"$(declare -f rj_find rj_all remote_name_free "$fn"); $fn $(printf '%q ' "$@")"
+  R bash -s <<<"RRUN_ROOT_IMAGE=$(printf '%q' "${RRUN_ROOT_IMAGE:-}"); $(declare -f rj_find rj_all remote_name_free rm_tree remote_clean "$fn"); $fn $(printf '%q ' "$@")"
 }
 
 resolve_machine() {   # sets HOST for job $1: --on, the registry, or whichever worker has it
@@ -269,7 +319,7 @@ pick_auto() {         # sets HOST to the idlest reachable worker with at least 1
 validate_on() {       # validate_on VALUE COMMAND: a worker name, "all" (ls and prune only) or "auto" (run only)
   { [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] && [[ "$1" != -* ]]; } || die "bad --on value: $1"
   case "$1" in
-    all) case "$2" in ls|prune) return 0 ;; esac; die "--on all works only with ls and prune" ;;
+    all) case "$2" in ls|prune|gc) return 0 ;; esac; die "--on all works only with ls, prune and gc" ;;
     auto) [ "$2" = run ] || die "--on auto works only with run"; return 0 ;;
   esac
   in_workers "$1" || die "unknown worker: $1 (configured: $WORKERS)"
@@ -290,21 +340,23 @@ if [ "$cmd" != run ]; then     # --on NAME may sit anywhere in the other command
   done
   if [ -n "$ON" ]; then validate_on "$ON" "$cmd"; fi
 fi
-case "$cmd" in run|ls|log|wait|status|fetch|stop|clean|prune) for w in $WORKERS; do fix_master "$w"; done ;; esac
+case "$cmd" in run|ls|log|wait|status|fetch|stop|clean|prune|gc) for w in $WORKERS; do fix_master "$w"; done ;; esac
 case "$cmd" in
   run)
-    name=""; collect=0; mem=""; on=""
+    name=""; collect=0; mem=""; on=""; autoclean="${RRUN_AUTOCLEAN:-0}"
     while [ $# -gt 0 ]; do
       case "$1" in
         -n) name="$2"; shift 2 ;;
         -r) collect=1; shift ;;
         -m) mem="$2"; shift 2 ;;
         --on) on="$2"; shift 2 ;;
+        --clean) autoclean=1; shift ;;
         --) shift; break ;;
         *) break ;;
       esac
     done
     [ $# -gt 0 ] || die "no command given. Example: rrun run -- npm test"
+    [ "$autoclean" = 1 ] || autoclean=0
     [ -z "$mem" ] || [[ "$mem" =~ ^[0-9]+[KMGT]?$ ]] || die "bad -m size: $mem (example: 12G)"
     [ -n "$name" ] || name="job-$(date +%m%d-%H%M%S)"
     need_name "$name"
@@ -338,7 +390,7 @@ case "$cmd" in
       die "git push to the worker failed (check: ssh $HOST true)"
     fi
     cmdline=$(printf '%q ' "$@")
-    rc=0; RX remote_start "$NS" "$name" "$proj" "$commit" "$collect" "$mem" "$cmdline" || rc=$?
+    rc=0; RX remote_start "$NS" "$name" "$proj" "$commit" "$collect" "$mem" "$cmdline" "$autoclean" || rc=$?
     chk "$rc"; [ "$rc" -eq 0 ] || die "could not start the job on $HOST"
     reg_add "$name" "$HOST"
     echo "$name"
@@ -444,6 +496,39 @@ case "$cmd" in
       if out=$(RX remote_prune "$older" 2>/dev/null); then echo "$w: $out"; else printf '%-8s UNREACHABLE\n' "$w"; fi
     done
     ;;
+  gc)
+    older=""; prefix=""; dry=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --older) [ $# -ge 2 ] || die "--older needs a value"; older=$2; shift 2 ;;
+        --prefix) [ $# -ge 2 ] || die "--prefix needs a value"; prefix=$2; shift 2 ;;
+        --dry-run) dry=1; shift ;;
+        *) die "unknown gc option: $1" ;;
+      esac
+    done
+    [[ "$older" =~ ^([0-9]{1,6})([smhd]?)$ ]] || die "gc needs --older DUR (examples: 30m, 2h, 7d)"
+    num="${BASH_REMATCH[1]}"
+    case "${BASH_REMATCH[2]}" in m) mult=60 ;; h) mult=3600 ;; d) mult=86400 ;; *) mult=1 ;; esac
+    [ -n "$prefix" ] || die "gc needs --prefix REGEX so it never touches other people's jobs (example: --prefix '^vtd-')"
+    pre_ok='^[]A-Za-z0-9._^$|()*+?{}:\\[-]+$'
+    [[ "$prefix" =~ $pre_ok ]] || die "bad --prefix regex: $prefix (letters, digits and . _ ^ \$ | ( ) * + ? { } [ ] : \\ - only)"
+    rc=0; echo x | grep -E -q -- "$prefix" 2>/dev/null || rc=$?
+    [ "$rc" -ne 2 ] || die "bad --prefix regex: $prefix"
+    targets=${ON:-all}
+    [ "$targets" != all ] || targets=$WORKERS
+    set -f
+    down=""; bad=0
+    for w in $targets; do
+      HOST=$w; rc=0
+      out=$(RX remote_gc "$NS" "$((num * mult))" "$prefix" "$dry" 2>/dev/null) || rc=$?
+      if [ "$rc" -eq 255 ]; then printf '%-8s UNREACHABLE\n' "$w"; down="$down $w"; continue; fi
+      if [ "$rc" -ne 0 ]; then echo "$w: gc failed (exit $rc)"; bad=1; continue; fi
+      reached "$w"
+      while IFS= read -r line; do echo "$w: $line"; done <<<"$out"
+    done
+    [ -z "$down" ] || unreachable ${down# }
+    exit "$bad"
+    ;;
   *)
-    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
+    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

@@ -316,8 +316,10 @@ Restart Claude Code. Setup is done.
 | `rrun log NAME` / `rrun log NAME -f` | Shows the job's output / follows it live (Ctrl+C stops following, not the job). |
 | `rrun fetch NAME` | Brings the branch from `-r` back to the Mac: `git diff HEAD...worker-results/NAME`. |
 | `rrun ls` | All jobs on every worker: running, done (with exit code) or stopped. |
-| `rrun stop NAME` / `rrun clean NAME` | Stops a job / deletes its files on the worker. |
+| `rrun stop NAME` / `rrun clean NAME` | Stops a job / deletes its files on the worker. Root-owned files left by test containers are removed through a throwaway root container (`RRUN_ROOT_IMAGE`, default `alpine:latest`) only when plain `rm` fails; `clean`, `prune` and `gc` do this, only inside `~/jobs`, and no images or volumes are touched. |
+| `rrun run --clean ...` (or `RRUN_AUTOCLEAN=1`) | After the job ends and its `-r` branch is saved, deletes the job's work folder and `wip` ref. The log, exit code and command stay. Off by default. |
 | `rrun prune` | Deletes the project copy of every finished job older than 24 hours, on all workers. |
+| `rrun gc --older 2h --prefix '^vtd-' [--on NAME\|all] [--dry-run]` | Deletes only FINISHED jobs (this Mac's, plus the old layout) older than the age (`30m`, `2h`, `7d`) whose name matches the regex, on all workers or one. Both options are required. An unreachable worker prints `UNREACHABLE` and the command exits 75. |
 | `command-centre` (or `wdash`) | Live command centre on http://127.0.0.1:8765: what is running, stuck, done and what needs you, for each project, plus a Resources tab. See the [command centre guide](command-centre.md). |
 | `wtunnel status` | Which worker ports are open on the Mac (see the next section). |
 | `worker-ip [NAME]` | Finds the worker again after its IP address changed; `manage`, `refresh`, `set IP`, `show` keep its address list (see [Worker addresses](#worker-addresses)). |
