@@ -9,7 +9,7 @@ you**, for one or more projects. It runs on your Mac at http://127.0.0.1:8765 an
 </p>
 
 <p align="center">
-  <img src="img/command-centre-demo-resources.png" alt="Resources tab with demo data: Mac and worker cards with CPU, RAM, swap, load, memory pressure and disk, and CPU and RAM charts." width="900">
+  <img src="img/command-centre-demo-resources.png" alt="Resources tab with demo data: a fleet strip, one card per machine with a health pill, CPU, load, RAM and disk bars and a health line, and CPU and RAM charts." width="900">
 </p>
 
 *(Screenshots use `--demo`: made-up data.)*
@@ -19,7 +19,7 @@ you**, for one or more projects. It runs on your Mac at http://127.0.0.1:8765 an
 | Part | Where the data comes from |
 |---|---|
 | Summary line, **Needs you** | Your project's needs-you file (unchecked `- [ ]` items) plus the alerts below |
-| Alerts | A worker unreachable, a worker low on disk (under 15% free warning, under 10% critical), a worker on battery below a threshold, a worker plugged in but not charging, Mac swap nearly full, a job failed, an agent idle too long, a PR with conflicts |
+| Alerts | A worker unreachable, a worker low on disk (under 15% free warning, under 10% critical), disk I/O errors or a read-only disk on a worker, a worker on battery below a threshold, a worker plugged in but not charging well below its charge limit (a laptop that holds its battery at a limit is not an alert), Mac swap nearly full, a job failed, an agent idle too long, a PR with conflicts |
 | Waves board | A small JSON file your lead maintains: waves → packages → phase |
 | Agents | Claude Code transcripts on this Mac: lead sessions and their subagents, state (running, waiting, idle, finished), what each is doing now, tokens and a relative cost |
 | Worker jobs | `rrun ls` and the job logs on the worker, turned into plain words ("FULL check · step test · 4 min", "FAILED: test (see log)") |
@@ -27,7 +27,7 @@ you**, for one or more projects. It runs on your Mac at http://127.0.0.1:8765 an
 | Reviews | The newest review/evidence folders, each with an "Open in VS Code" link |
 | Tickets | The output of a command you name (for example a ticket tool's `list --json`) |
 | Timeline | What changed in the last two hours, kept across restarts |
-| Resources tab | CPU, RAM, swap, load, memory pressure, disk (with free GB) and battery for the Mac and every worker in `~/.config/mac-linux-worker/machines.conf` (one card each), with six-minute charts that draw one line per machine. `--host NAME` watches just that one worker |
+| Resources tab | A fleet strip first: workers online, threads and load per thread, free RAM and free disk over all workers (with the most free RAM on one machine, since RAM is not pooled), jobs and containers running, and where the next `rrun run --on auto` job would go. Then one card per machine (the Mac and every worker in `~/.config/mac-linux-worker/machines.conf`): a health pill (Healthy, Busy, Overloaded, Low disk, Disk errors, Unreachable…), CPU, load, RAM with swap, disk, battery, and for workers a once-a-minute health line: uptime ("restarted 5 min ago" after a reboot), rrun jobs running, containers up, whether the hourly cleanup timer is installed, and kernel disk errors since the last restart. A check that could not run shows `?`, never a healthy value. Six-minute charts draw one line per machine. `--host NAME` watches just that one worker |
 
 ## Start it
 

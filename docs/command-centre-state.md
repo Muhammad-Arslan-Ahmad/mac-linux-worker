@@ -20,12 +20,22 @@ Times are ISO 8601 strings with a time zone; durations are whole seconds.
     "workers": [ { "name": "worker",         // ssh alias from machines.conf, in file order
                    "status": "ok",           // "ok" | "unreachable"
                    "...": "same fields as local",
-                   "battery": { "percent": 72, "status": "Charging", "on_charger": true } } ],  // null when the worker has no battery
+                   "battery": { "percent": 72, "status": "Charging", "on_charger": true },  // null when the worker has no battery
+                   "last_seen": "2026-12-11T20:10:00+05:00",   // only when unreachable: the last good sample, or null
+                   "health": { "uptime_s": 29311, "jobs": 3, "containers": 12,   // once a minute; null until the first check or when unreachable
+                               "cleanup": "active",            // "active" | "inactive" | "missing" | "unknown" (mlw-maintain.timer)
+                               "io_errors": 0, "root_ro": false, "charge_limit": 90,   // any check that could not run is null, never 0
+                               "checked_at": "2026-12-11T20:14:50+05:00" } } ],
     "history": { "local":  [ { "t": 1796938311568, "cpu_pct": 37, "ram_used_pct": 70.2 } ],   // last 6 min, one point per 2 s
                  "worker": [ { "t": 1796938311568, "cpu_pct": 95, "ram_used_pct": 37.3 } ],      // = workers[first]
-                 "workers": { "worker": [ { "t": 1796938311568, "cpu_pct": 95, "ram_used_pct": 37.3 } ] } }   // one series per worker name
+                 "workers": { "worker": [ { "t": 1796938311568, "cpu_pct": 95, "ram_used_pct": 37.3 } ] } },  // one series per worker name
+    "fleet": { "total": 3, "online": 3, "threads": 16, "load1": 9.8,          // over the reachable workers
+               "ram_free_mb": 44531, "ram_total_mb": 62551, "ram_free_max_mb": 22765, "ram_free_max_on": "worker",   // RAM is not pooled
+               "disk_free_gb": 361, "disk_total_gb": 884, "disk_low_pct": 38, "disk_low_on": "worker3",
+               "jobs": 10, "containers": 51, "counted": 3,                       // null when no worker could be counted; counted = workers whose jobs were counted
+               "next": "worker2" }                                               // the worker `rrun run --on auto` would pick, or null
   },
-  "alerts": [   // machine alerts (all projects); ids carry the machine name: <name>-unreachable (critical), <name>-disk (warning under 15% free, critical under 10%), <name>-battery, <name>-not-charging (plugged in, not charging), mac-swap
+  "alerts": [   // machine alerts (all projects); ids carry the machine name: <name>-unreachable (critical), <name>-disk (warning under 15% free, critical under 10%), <name>-battery, <name>-not-charging (plugged in, not charging, well below the charge limit), <name>-disk-errors and <name>-read-only (critical), mac-swap
     { "id": "worker2-disk", "level": "critical", "text": "worker2 disk 8% free: run rrun prune --on worker2", "since": "..." }
   ],
   "projects": [

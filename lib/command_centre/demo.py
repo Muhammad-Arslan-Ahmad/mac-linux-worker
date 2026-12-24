@@ -5,6 +5,7 @@ import time
 from datetime import datetime
 
 from . import VERSION
+from .sources.machines import fleet
 
 
 def _iso(ts):
@@ -29,6 +30,11 @@ def _machine(host, os_name, cores, pcores, cpu, load, total, avail, swap_total, 
             "ram_used_pct": round(100.0 * (total - avail) / total, 1), "swap_total_mb": swap_total,
             "swap_used_mb": swap_used, "swap_used_pct": round(100.0 * swap_used / swap_total, 1) if swap_total else 0.0,
             "mem_pressure": pressure, "disk_free": disk}
+
+
+def _health(now, up_s, jobs, containers, cleanup, io_errors):
+    return {"uptime_s": up_s, "jobs": jobs, "containers": containers, "io_errors": io_errors, "charge_limit": None,
+            "cleanup": cleanup, "root_ro": False, "checked_at": _iso(now - 20)}
 
 
 def _agent(now, aid, kind, desc, model, state, started_ago, last_ago, doing, tok, finished_ago=None, atype="general-purpose"):
@@ -173,9 +179,17 @@ def build_state(now_epoch_seconds):
     worker = _machine("worker", "Ubuntu-26.04", 8, 8, 78, "5.9/5.2/4.1", 30720, 18000, 8192, 120, "normal", "410Gi")
     worker.update(name="worker", disk_total_gb=468, disk_free_gb=39, disk_free_pct=8,
                   battery={"percent": 96, "status": "Charging", "on_charger": True})
+    worker.update(health=_health(now, 3 * 86400, 3, 12, "active", 0))
     worker2 = _machine("worker2", "Ubuntu-26.04", 8, 8, 22, "1.2/1.5/1.4", 30720, 25200, 8192, 0, "normal", "380Gi")
     worker2.update(name="worker2", disk_total_gb=468, disk_free_gb=380, disk_free_pct=81,
-                   battery={"percent": 100, "status": "Not charging", "on_charger": True})
+                   battery={"percent": 41, "status": "Not charging", "on_charger": True},
+                   health=_health(now, 420, 0, None, "missing", 0))
+    worker3 = _machine("worker3", "Ubuntu-22.04", 4, 2, 9, "0.4/0.5/0.6", 15360, 12100, 4096, 0, "normal", "120Gi")
+    worker3.update(name="worker3", disk_total_gb=220, disk_free_gb=120, disk_free_pct=55, battery=None,
+                   health=_health(now, 9 * 3600, 1, 2, "active", 3))
+    worker4 = {"status": "unreachable", "host": "worker4", "battery": None, "name": "worker4", "health": None,
+               "last_seen": _iso(now - 540)}
+    workers = [worker, worker2, worker3, worker4]
     local.update(disk_total_gb=233, disk_free_gb=116, disk_free_pct=50)
     web, api = _web(now), _api(now)
     tl = [
@@ -193,13 +207,19 @@ def build_state(now_epoch_seconds):
     ]
     return {
         "version": VERSION, "generated_at": _iso(now), "demo": True,
-        "machines": {"local": local, "worker": worker, "workers": [worker, worker2],
+        "machines": {"local": local, "worker": worker, "workers": workers, "fleet": fleet(workers),
                      "history": {"local": _history(now, 40, 12, 70, 1), "worker": _history(now, 75, 15, 41, 2),
-                                 "workers": {"worker": _history(now, 75, 15, 41, 2), "worker2": _history(now, 24, 8, 18, 3)}}},
+                                 "workers": {"worker": _history(now, 75, 15, 41, 2), "worker2": _history(now, 24, 8, 18, 3),
+                                             "worker3": _history(now, 9, 4, 21, 4), "worker4": []}}},
         "alerts": [{"id": "worker-disk", "level": "critical",
                     "text": "worker disk 8% free: run rrun prune --on worker", "since": _iso(now - 900)},
                    {"id": "worker2-not-charging", "level": "warning",
-                    "text": "worker2 is plugged in but not charging: check the charger", "since": _iso(now - 600)}],
+                    "text": "worker2 is plugged in but not charging: check the charger", "since": _iso(now - 600)},
+                   {"id": "worker3-disk-errors", "level": "critical",
+                    "text": "worker3: the kernel logged 3 disk I/O errors since its last restart: check its disk.",
+                    "since": _iso(now - 1800)},
+                   {"id": "worker4-unreachable", "level": "critical",
+                    "text": "worker4 is unreachable: is it awake and on the same Wi-Fi?", "since": _iso(now - 540)}],
         "projects": [web, api],
         "timeline": [{"t": _iso(now - s), "project": p, "text": x} for s, p, x in tl],
     }
