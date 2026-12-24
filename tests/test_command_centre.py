@@ -186,7 +186,40 @@ class ConfigTests(TempCase):
 
 
 # ---------------------------------------------------------------------------------------------------- machines
+class MachinesConfTests(TempCase):
+    def conf(self, text):
+        path = os.path.join(self.tmp, "machines.conf")
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
+    def test_workers_from_conf(self):
+        self.assertEqual(config.load_workers(self.conf('# mine\nWORKERS="worker worker2  worker3"\n')), ["worker", "worker2", "worker3"])
+        self.assertEqual(config.load_workers(self.conf("WORKERS='a.b c_d'")), ["a.b", "c_d"])
+
+    def test_missing_or_empty_conf_means_worker(self):
+        self.assertEqual(config.load_workers(os.path.join(self.tmp, "nope")), ["worker"])
+        self.assertEqual(config.load_workers(self.conf('WORKERS=""')), ["worker"])
+
+    def test_bad_name_is_an_error_naming_the_file(self):
+        path = self.conf('WORKERS="ok -oProxyCommand=x"')
+        with self.assertRaises(ValueError) as cm:
+            config.load_workers(path)
+        self.assertIn(path, str(cm.exception))
+        with self.assertRaises(ValueError):
+            config.load_workers(self.conf('WORKERS="a;b"'))
+
+
 class MachinesTests(unittest.TestCase):
+    def test_probe_fields_win_over_battery_snippet(self):
+        text = ("host=w os=Ubuntu arch=x86_64 cores=8 pcores=4 cpu_pct=5 load=1/2/3 ram_total_mb=1000 ram_available_mb=500 "
+                "disk_total_gb=100 disk_free_gb=8 disk_free_pct=8 battery_pct=61 battery_status=Not_charging on_charger=yes\n"
+                "battery percent=99 status=Discharging\nac online=0\n")
+        d, bat = machines.sample(subprocess.Popen(["printf", "%s", text], stdout=subprocess.PIPE, universal_newlines=True))
+        self.assertEqual(bat, {"percent": 61, "status": "Not charging", "on_charger": True})
+        view = machines.to_view(d, bat, with_battery=True)
+        self.assertEqual((view["disk_free_pct"], view["disk_free_gb"], view["disk_total_gb"]), (8, 8, 100))
+
     def test_sample_with_battery(self):
         text = ("host=worker os=Ubuntu-26 arch=x86_64 cores=8 pcores=4 cpu_pct=95 load=1/2/3 ram_total_mb=1000 "
                 "ram_available_mb=500 swap_total_mb=100 swap_used_mb=50 mem_pressure=psi0.0 disk_free=10G \n"
@@ -582,6 +615,31 @@ class ModelTests(TempCase):
         self.assertEqual(st.snapshot()["alerts"], [])
         self.assertTrue(any("Cleared" in e["text"] for e in st.snapshot()["timeline"]))
 
+    def test_two_workers_alerts_and_shape(self):
+        st = model.State([config.parse_project("c", {"name": "C"})], workers=["worker", "worker2", "worker3"], state_dir=self.tmp)
+        good = {"host": "h", "cpu_pct": 1.0, "ram_used_pct": 5.0, "ram_total_mb": "100", "ram_available_mb": "95",
+                "swap_total_mb": "100", "swap_used_mb": "5", "cores": "1", "pcores": "1", "disk_free_pct": "50"}
+        full = {"percent": 100, "status": "Not charging", "on_charger": True}
+        for i in range(2):
+            st.set_workers(int(self.now * 1000) + 2000 * i, dict(good), [
+                ("worker", dict(good, disk_free_pct="12"), None), ("worker2", dict(good, disk_free_pct="8"), full),
+                ("worker3", None, None)])
+        snap = st.snapshot()
+        ids = {a["id"]: a for a in snap["alerts"]}
+        self.assertEqual(set(ids), {"worker-disk", "worker2-disk", "worker2-not-charging", "worker3-unreachable"})
+        self.assertEqual((ids["worker-disk"]["level"], ids["worker2-disk"]["level"]), ("warning", "critical"))
+        self.assertEqual(ids["worker2-disk"]["text"], "worker2 disk 8% free: run rrun prune --on worker2")
+        self.assertIn("worker2 is plugged in but not charging", ids["worker2-not-charging"]["text"])
+        self.assertEqual(ids["worker3-unreachable"]["level"], "critical")
+        m = snap["machines"]
+        self.assertEqual([w["name"] for w in m["workers"]], ["worker", "worker2", "worker3"])
+        self.assertEqual([w["status"] for w in m["workers"]], ["ok", "ok", "unreachable"])
+        self.assertEqual(m["worker"]["name"], "worker")
+        self.assertEqual(m["workers"][1]["battery"]["status"], "Not charging")
+        self.assertEqual(set(m["history"]["workers"]), {"worker", "worker2", "worker3"})
+        self.assertEqual(len(m["history"]["workers"]["worker2"]), 2)
+        self.assertEqual(m["history"]["worker"], m["history"]["workers"]["worker"])
+
     def test_project_alerts_events_and_counts(self):
         st = self.state()
         job_ok = {"name": "j1", "state": "running", "exit": None, "result": "running", "summary": "x", "_lines": ["l"]}
@@ -651,7 +709,7 @@ class ModelTests(TempCase):
     def test_snapshot_has_contract_keys(self):
         snap = self.state().snapshot()
         self.assertEqual(set(snap), {"version", "generated_at", "demo", "machines", "alerts", "projects", "timeline"})
-        self.assertEqual(set(snap["machines"]), {"local", "worker", "history"})
+        self.assertEqual(set(snap["machines"]), {"local", "worker", "workers", "history"})
         p = snap["projects"][0]
         self.assertEqual({"id", "name", "github_repo", "now", "needs_you", "alerts", "agents", "jobs", "worktrees", "prs", "tickets",
                           "reviews"} - set(p), set())
@@ -913,9 +971,34 @@ class ReviewFixAgentTests(AgentFixture):
         self.assertEqual(fs.tokens()["input"], 10)
 
 
+class MachinesLoopJobsTest(TempCase):
+    def test_jobs_are_polled_when_only_a_later_worker_answers(self):
+        got = threading.Event()
+        orig = (machines.poll_once, jobs.ls_text)
+        machines.poll_once = lambda hosts: (1, None, [("worker", None, None), ("worker2", {"cores": "4"}, None)])
+        jobs.ls_text = lambda host, max_age=0: got.set() or ""
+        self.addCleanup(lambda: (setattr(machines, "poll_once", orig[0]), setattr(jobs, "ls_text", orig[1])))
+        app = server.App([], "worker", workers=["worker", "worker2"], state_dir=self.tmp, scale=0.05)
+        t = threading.Thread(target=app._machines_loop, daemon=True)
+        t.start()
+        self.assertTrue(got.wait(5))
+        app.stop.set()
+        t.join(5)
+
+
 class LoadingStateTest(unittest.TestCase):
     def test_a_block_not_read_yet_shows_loading_not_unavailable(self):
         from command_centre import model, config
         p = config.parse_project("web", {"name": "Web"})
         st = model.State([p], state_dir=tempfile.mkdtemp())
         self.assertEqual(st.snapshot()["projects"][0]["agents"]["status"], "loading")
+
+
+class LsFormatTest(unittest.TestCase):
+    def test_reads_machine_column_and_old_format(self):
+        from command_centre.sources import jobs
+        text = ("worker2  web-e2e-1  running  bash -c npm test\n"
+                "worker3  UNREACHABLE\n"
+                "web-old  done exit=1  npm run verify\n")
+        got = [(j["machine"], j["name"], j["state"], j["exit"]) for j in jobs.parse_ls(text)]
+        self.assertEqual(got, [("worker2", "web-e2e-1", "running", None), (None, "web-old", "done", 1)])

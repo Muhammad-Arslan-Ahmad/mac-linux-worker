@@ -10,6 +10,10 @@ troubleshooting and uninstall. The security model is in [security.md](security.m
 - [What you need](#what-you-need)
 - [Setup, step by step](#setup-step-by-step) (about 30 minutes, once)
 - [Everyday use](#everyday-use)
+- [Add another worker](#add-another-worker)
+- [Choosing a worker](#choosing-a-worker)
+- [Keeping workers healthy](#keeping-workers-healthy)
+- [Upgrade an existing worker](#upgrade-an-existing-worker)
 - [Run Docker services on the worker and use them from the Mac](#run-docker-services-on-the-worker-and-use-them-from-the-mac)
 - [Tell Claude Code about the worker](#tell-claude-code-about-the-worker)
 - [Troubleshooting](#troubleshooting)
@@ -87,7 +91,7 @@ sequenceDiagram
 | Network | the same Wi-Fi or wired network as the worker | the same network as the Mac |
 | Software | Git, Python 3 (both come with the Xcode Command Line Tools) | nothing: the setup script installs what it needs |
 | Access | your normal user account | an account with `sudo`, for one setup step |
-| Power | | plugged in (it stays awake with the lid closed) |
+| Power | | plugged in (with the lid closed it keeps running only on the charger) |
 
 Optional: Claude Code on the Mac, Docker on the worker (for services), Google Chrome (for the dashboard).
 
@@ -154,8 +158,8 @@ You should see one line starting with `ssh-ed25519`. Keep this window open.
 published version, letter for letter, before you run it with administrator rights.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/Muhammad-Arslan-Ahmad/mac-linux-worker/v1.0.0/worker/worker-setup.sh
-echo "9ee27e12bc7c62bada49a1b2af9bf48a795c3ae0ccc4a4b828a5e288df523f56  worker-setup.sh" | sha256sum -c
+curl -fsSLO https://raw.githubusercontent.com/Muhammad-Arslan-Ahmad/mac-linux-worker/v1.2.0/worker/worker-setup.sh
+echo "f9b0a5284f93abe0e34828e966312bf2cee4f4020577e646708686179d2cfe6d  worker-setup.sh" | sha256sum -c
 ```
 
 You should see: `worker-setup.sh: OK`. If it says `FAILED`, do not run the script.
@@ -171,9 +175,11 @@ It asks for your password once and takes about five minutes. It:
 1. installs SSH, Git, tmux and Avahi (so the Mac can find the worker by name);
 2. installs Node.js 24 from nodejs.org, after checking its signature and checksum;
 3. allows the Mac's key, then **turns off password logins** (only the key works from now on);
-4. keeps the laptop running with the lid closed (it tells you how to undo this);
+4. keeps the laptop running with the lid closed while it is on the charger (on battery the lid suspends it; an empty battery shuts it down cleanly);
 5. creates two folders, `~/repos` and `~/jobs`, for the jobs;
-6. if the Ubuntu firewall (ufw) is on, allows SSH from local networks.
+6. if the Ubuntu firewall (ufw) is on, allows SSH from local networks;
+7. makes Wi-Fi connect at boot (before anyone logs in), allows 64 SSH sessions, and installs `smartmontools` (disk health);
+8. installs an hourly maintenance timer that deletes old job copies and unused Docker cache (see [Keeping workers healthy](#keeping-workers-healthy)).
 
 At the end it prints five lines, for example:
 
@@ -188,7 +194,7 @@ system:        Ubuntu 26.04 LTS, 8 cores, 30 GiB RAM, node v24.x
 Write these down (a photo is fine). The **ssh host key** is the worker's fingerprint: in Part 3 the Mac
 checks it, so it can never be tricked into talking to a different machine.
 
-**Step 7. Reboot the worker once**, so the "stay awake" setting takes effect.
+**Step 7. Reboot the worker once**, so the power settings take effect.
 
 ### Part 3: back on the Mac
 
@@ -262,7 +268,7 @@ Open a **new** Terminal window so the PATH change applies.
 rstat
 ```
 
-You should see two lines, `local ...` and `worker ...`, with processors, memory and disk for each.
+You should see two lines, `local ...` and `worker ...`, with processors, memory and disk for each (with more workers, one line per worker).
 
 ```bash
 cd ~/src/mac-linux-worker
@@ -302,19 +308,21 @@ Restart Claude Code. Setup is done.
 
 | Command | What it does |
 |---|---|
-| `rstat` | Live processors, CPU use, load, memory, swap, memory pressure and free disk for both machines. |
-| `rrun run -n NAME -- COMMAND` | Runs `COMMAND` on the worker in a fresh copy of the current project. Prints the job name. |
+| `rstat` | Live processors, CPU use, load, memory, swap, memory pressure and free disk: one line for the Mac and one per worker (`LOW_DISK` below 15% free). `rstat --wait [--timeout 300] [--on NAME]` blocks until the workers answer (exit 75 on timeout). |
+| `rrun run -n NAME -- COMMAND` | Runs `COMMAND` on a worker in a fresh copy of the current project. Prints the job name. `--on NAME` or `--on auto` picks the worker. |
 | `rrun run -n NAME -r -- COMMAND` | The same, and saves the files the job creates or changes as a Git branch. |
-| `rrun wait NAME` | Waits until the job ends and exits with the job's own exit code. |
+| `rrun wait NAME` | Waits until the job ends and exits with the job's own exit code. Rides out a short drop of the worker (`RRUN_WAIT_GRACE`, 180 s), then exits 75. |
+| `rrun status NAME` | Prints one of `running`, `done exit=N`, `stopped`, `unknown(unreachable)`. Exit 0, or 75 for the last. |
 | `rrun log NAME` / `rrun log NAME -f` | Shows the job's output / follows it live (Ctrl+C stops following, not the job). |
 | `rrun fetch NAME` | Brings the branch from `-r` back to the Mac: `git diff HEAD...worker-results/NAME`. |
-| `rrun ls` | All jobs on the worker: running, done (with exit code) or stopped. |
-| `rrun stop NAME` / `rrun clean NAME` | Stops a job / deletes its files on the worker. |
+| `rrun ls` | All jobs on every worker: running, done (with exit code) or stopped. |
+| `rrun stop NAME` / `rrun clean NAME` | Stops a job / deletes its files on the worker. Root-owned files left by test containers are removed through a throwaway root container (`RRUN_ROOT_IMAGE`, default `alpine:latest`) only when plain `rm` fails; `clean`, `prune` and `gc` do this, only inside `~/jobs`, and no images or volumes are touched. |
 | `rrun run --clean ...` (or `RRUN_AUTOCLEAN=1`) | After the job ends and its `-r` branch is saved, deletes the job's work folder and `wip` ref. The log, exit code and command stay. Off by default. |
-| `rrun gc --older 2h --prefix '^vtd-' [--dry-run]` | Deletes only FINISHED jobs older than the age whose name matches the regex. Both options are required. Root-owned files left by test containers are removed through a throwaway root container (`RRUN_ROOT_IMAGE`, default `alpine:latest`); no images or volumes are touched. |
+| `rrun prune` | Deletes the project copy of every finished job older than 24 hours, on all workers. |
+| `rrun gc --older 2h --prefix '^vtd-' [--on NAME\|all] [--dry-run]` | Deletes only FINISHED jobs (this Mac's, plus the old layout) older than the age (`30m`, `2h`, `7d`) whose name matches the regex, on all workers or one. Both options are required. An unreachable worker prints `UNREACHABLE` and the command exits 75. |
 | `command-centre` (or `wdash`) | Live command centre on http://127.0.0.1:8765: what is running, stuck, done and what needs you, for each project, plus a Resources tab. See the [command centre guide](command-centre.md). |
 | `wtunnel status` | Which worker ports are open on the Mac (see the next section). |
-| `worker-ip` | Finds the worker again after its IP address changed (see [Troubleshooting](#troubleshooting)). |
+| `worker-ip [NAME]` | Finds the worker again after its IP address changed; `manage`, `refresh`, `set IP`, `show` keep its address list (see [Worker addresses](#worker-addresses)). |
 | `<tool> --version` | Prints the installed version of any of the tools. |
 
 **A typical Node.js job:**
@@ -333,7 +341,123 @@ Good to know:
 - Jobs keep running if the Mac sleeps or leaves the network; they stop if the worker restarts.
 - The first job of a big project sends its whole Git history once (for example 650 MB took about 80
   seconds over Wi-Fi); later jobs send only what changed.
-- Several Macs can share one worker. Use job names that will not clash.
+- Several Macs can share one worker. Each Mac keeps its jobs in its own folder, but job names must still be
+  unique per worker: `rrun` refuses a name that is already in use.
+- Run `rrun clean NAME` once you have read a job's result. A job copy holds the whole project and fills the disk.
+
+---
+
+## Add another worker
+
+A second (or third) Linux laptop works exactly like the first. Names below are examples: `worker2` is the
+new one.
+
+1. **On the new laptop:** do [Part 2](#part-2-on-the-worker-linux-laptop) again (Steps 4 to 7) with the same
+   public key from Step 3. Write down its address, user and `ssh host key` line.
+2. **On the Mac, check the fingerprint** (as in Step 8) and **save it under the new name** (as in Step 9):
+   ```bash
+   ssh-keyscan -t ed25519 ADDRESS 2>/dev/null | ssh-keygen -lf -
+   ssh-keyscan -t ed25519 ADDRESS 2>/dev/null | sed 's/^[^ ]*/worker2/' >> ~/.ssh/known_hosts
+   ```
+   The first line must show the same `SHA256:...` text the new laptop printed.
+3. **Add a block** to `~/.ssh/config` (same key as the first worker, its own `HostKeyAlias`):
+   ```text
+   Host worker2
+     HostName ADDRESS
+     User WORKER_USER
+     IdentityFile ~/.ssh/worker_ed25519
+     IdentitiesOnly yes
+     AddKeysToAgent yes
+     UseKeychain yes
+     HostKeyAlias worker2
+     ControlMaster auto
+     ControlPath ~/.ssh/cm-%C
+     ControlPersist 10m
+     ServerAliveInterval 15
+   ```
+4. **List the workers** in `~/.config/mac-linux-worker/machines.conf`. The first name is the default:
+   ```bash
+   mkdir -p ~/.config/mac-linux-worker
+   echo 'WORKERS="worker worker2"' > ~/.config/mac-linux-worker/machines.conf
+   ```
+5. **Check:**
+   ```bash
+   rstat
+   rrun run --on worker2 -- hostname
+   ```
+   `rstat` shows one line for the Mac and one per worker. The job prints the new laptop's name.
+
+`machines.conf` must stay one plain line `WORKERS="a b c"` of ssh aliases: no variables, no `+=`, no `user@host`.
+The command centre reads the file as text, not as a shell script.
+
+Without a `machines.conf` the Mac uses one worker called `worker`. Add the new worker to the Claude Code
+facts in `~/.claude/CLAUDE.md` too (its cores and RAM).
+
+---
+
+## Choosing a worker
+
+| You type | What happens |
+|---|---|
+| `rrun run -n NAME -- CMD` | Runs on the first worker in `machines.conf`. |
+| `rrun run --on worker2 -n NAME -- CMD` | Runs on that worker. |
+| `rrun run --on auto -n NAME -- CMD` | Asks every worker, drops unreachable ones and ones with under 10% free disk, then picks the lowest load per core (more free RAM breaks a tie). It prints the choice. |
+
+`rrun` remembers which worker each job runs on (a small list on the Mac), so `rrun wait`, `log`, `stop`,
+`clean` and `fetch` need no `--on`. If the list has no entry, `rrun` asks every worker; a name found on
+several workers is an error that asks for `--on`. `rrun ls` lists the jobs of every worker, with the
+worker's name in the first column.
+
+---
+
+## Keeping workers healthy
+
+**What the worker does by itself.** Setup installs an hourly timer. Each run:
+
+1. deletes the project copy (`work/`) of finished jobs older than 24 hours (the log and exit code stay) and
+   runs `git worktree prune` in the project repos;
+2. if free disk is under 15%, also clears unused Docker build cache, stopped containers and dangling images;
+3. if free disk is still under 10%, deletes finished job copies older than 6 hours.
+
+It never touches running jobs, Docker volumes or anything outside `~/jobs` and `~/repos`.
+
+**See it work** (on the worker, or `ssh worker ...`):
+
+```bash
+systemctl status mlw-maintain.timer
+journalctl -t mlw-maintain -n 5
+/usr/local/lib/mac-linux-worker/maintain.sh --dry-run
+```
+
+The journal line reads `removed N job copies, docker pruned yes|no, free X%`; `--dry-run` lists what the
+next run would remove and removes nothing.
+
+**Change the limits** in `/etc/mac-linux-worker/maintain.conf` (needs `sudo`): `KEEP_HOURS=24`,
+`LOW_FREE_PCT=15`, `CRIT_FREE_PCT=10`, `DOCKER_PRUNE=yes`.
+
+**Clean on demand** from the Mac: `rrun prune` (all workers, copies older than 24 hours),
+`rrun prune --on worker2 --older 2`.
+
+**Alerts.** `rstat` adds `LOW_DISK` to a worker under 15% free. The [command centre](command-centre.md)
+warns under 15% and goes critical under 10%, and also warns when a worker is plugged in but not charging
+(check the charger) or running on a low battery.
+
+**Disk health:** `sudo smartctl -H /dev/<disk>` on the worker (find the disk with `lsblk`). `PASSED` is good.
+
+**Power habits:**
+
+- Keep workers plugged in and ventilated.
+- Shut a worker down with `sudo poweroff`; never hold the power button. A hard power-off can leave the disk
+  needing a repair at the next boot (see [Troubleshooting](#troubleshooting)).
+
+---
+
+## Upgrade an existing worker
+
+Re-run Step 5 and Step 6 on the worker (the pinned download and checksum lines, then the `sudo MAINKEY=...`
+line, with the same public key). The setup is safe to repeat. It adds the maintenance timer and the newer
+power, Wi-Fi and SSH settings, and leaves your jobs alone. Reboot once afterwards. On the Mac, update the
+tools with `bash mac/install.sh` from the newest release.
 
 ---
 
@@ -361,11 +485,17 @@ flowchart LR
    mkdir -p ~/.config/mac-linux-worker
    echo 'PORTS="5432 8080"' > ~/.config/mac-linux-worker/tunnel.conf
    ```
+   With several workers, name the worker for each port, as `worker:PORT` or `worker:PORT=LOCALPORT`
+   (a different port on the Mac, so two workers can both run a database on 54321):
+   ```bash
+   echo 'TUNNELS="worker:5432 worker2:54321=55321"' > ~/.config/mac-linux-worker/tunnel.conf
+   ```
+   `TUNNELS` wins if both are set, and two entries may not use the same Mac port.
 3. **Start the tunnel**, now and at every login:
    ```bash
    wtunnel install
    ```
-   You should see each port with `-> worker:PORT ok`. If a port says `taken by ...`, a program on the Mac
+   You should see each port with `-> worker:PORT ok` (`localhost:55321 -> worker2:54321` for a mapped one). If a port says `taken by ...`, a program on the Mac
    already uses it: stop that program (for example the same service in Docker on the Mac) and the tunnel
    picks the port up within seconds.
 4. **Use the services** at `localhost:PORT` on the Mac, exactly as before.
@@ -381,20 +511,25 @@ point it at `127.0.0.1` and the same ports, and it uses the worker's services to
 
 ## Tell Claude Code about the worker
 
-New Claude Code sessions learn about the worker from `~/.claude/CLAUDE.md` (Step 14) and the
+New Claude Code sessions learn about the workers from `~/.claude/CLAUDE.md` (Step 14) and the
 start-of-session check. For a session that was already open, paste this:
 
 ```text
-This Mac has a Linux worker laptop for heavy jobs. Use it.
-- Run `rstat` now to see live CPU and RAM for both machines. RAM is not pooled across machines.
-- Run builds, test suites, typecheck, lint, bundling and any long or memory-heavy command on the
-  worker, not locally: `rrun run -n <unique-job-name> -- bash -c '<commands>'`, then `rrun wait <name>`
-  (exits with the job's exit code) and `rrun log <name>` (add -f to follow). Clean up with `rrun clean <name>`.
+This Mac has one or more Linux worker laptops for heavy jobs. Use them.
+- Run `rstat` now to see live CPU and RAM for every machine (a worker marked LOW_DISK is nearly full).
+  RAM is not pooled across machines.
+- Run builds, test suites, typecheck, lint, bundling and any long or memory-heavy command on a
+  worker, not locally: `rrun run --on auto -n <unique-job-name> -- bash -c '<commands>'` (`--on <name>` if I
+  name a machine), then `rrun wait <name>` (exits with the job's exit code) and `rrun log <name>` (add -f to
+  follow). Those follow-ups need no `--on`.
+- After you have read a job's result, run `rrun clean <name>`. Never leave job copies on a worker; run
+  `rrun prune` if `rstat` shows LOW_DISK.
 - A job runs in a fresh copy of the current repo, including uncommitted and untracked files, but not
   git-ignored ones (node_modules, .env files). For Node repos start the job with:
   `export PATH=/usr/local/bin:$PATH; npm ci && ...`
 - `-r` saves files the job creates or changes to a branch; `rrun fetch <name>` brings it back for review.
-- `rrun ls` lists all jobs on the worker (other sessions use it too, so pick unique names).
+- `rrun ls` lists all jobs on every worker (other sessions use it too, so pick unique names).
+- Never run `docker volume prune` or `docker system prune -a` on a worker, and never stop another session's running job.
 - Keep editing, git and quick commands local. Report the job name, exit code and timing when you use the worker.
 ```
 
@@ -404,7 +539,13 @@ This Mac has a Linux worker laptop for heavy jobs. Use it.
 
 | What you see | What it means | What to do |
 |---|---|---|
-| `rstat` says `worker UNREACHABLE` | The worker is off, asleep, on another network, or its IP changed | Check it is on and on the same network, then run `worker-ip` (below). |
+| `rstat` says `worker UNREACHABLE` | The worker is off, asleep, on another network, or its IP changed | Check it is on and on the same network, then run `worker-ip NAME` (below). |
+| `rrun: worker unreachable: NAME` (exit 75), or `worker-connect: NAME unreachable (tried: ...)` | Worker unreachable after an address change: none of the listed addresses answers | Run `worker-ip NAME` (finds it by its key and puts the address first), or `worker-ip NAME set IP` with the address from `hostname -I` on the worker. If the entry is not managed yet: `worker-ip NAME manage`. See [Worker addresses](#worker-addresses). |
+| A worker stays offline after a reboot | Wi-Fi only connected after someone logged in | Re-run the setup (it fixes this), or on the worker: `sudo nmcli con modify "<wifi>" connection.autoconnect yes connection.permissions ''` (find the name with `nmcli con show`). |
+| A job fails with "No space left on device", or `rstat` shows `LOW_DISK` | The worker's disk is full | `rrun prune --older 0` from the Mac. On the worker, `df -h /` and `docker system df`. If Docker holds the space, `docker builder prune -f`. Never run `docker volume prune` without checking what is in the volumes: databases live there. |
+| The worker stops at `(initramfs)` and says "requires a manual fsck" | It lost power without shutting down | At the worker's keyboard: `fsck -y /dev/<root>` (the device named in the message), repeat until it reports clean, then `exit` (or `reboot -f`). Next time use `sudo poweroff`. |
+| The command centre says "plugged in but not charging" | The charger or its cable is faulty, or the battery is worn | Check the charger and cable; the worker needs power to stay up. |
+| `ssh` says `Session open refused by peer` or `ControlSocket ... already exists` | The worker allows too few SSH sessions at once, or a dropped connection left a dead shared socket | `rrun` and `rstat` now remove a dead shared socket themselves before they connect. For plain `ssh`: `ssh -O exit NAME`. If it persists, re-run the setup on the worker (it sets `MaxSessions 64`). |
 | `ssh worker` asks for a password | The key is not being used | Run `ssh-add --apple-use-keychain ~/.ssh/worker_ed25519`; check the `IdentityFile` line. |
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | The worker was reinstalled, or another machine answers at its address | Do not continue. Compare fingerprints on the worker itself (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`). If it really is your reinstalled worker: `ssh-keygen -R worker`, then Steps 8–9. |
 | `rrun: command not found` | `~/bin` is not on PATH yet | Open a new Terminal window. |
@@ -427,12 +568,36 @@ flowchart TD
 ```
 
 `worker-ip` first tries the current address, then scans your network (about ten seconds) for the machine
-whose SSH key matches the saved `worker` fingerprint, updates only the worker's address in `~/.ssh/config`
+whose SSH key matches the saved fingerprint, updates only the worker's address in `~/.ssh/config`
 (it keeps a backup next to it) and tests the connection. Other commands: `worker-ip find` (only print the
-address), `worker-ip show` (the address in use now).
+address), `worker-ip show` (the address in use now). With several workers add the name: `worker-ip worker2`, `worker-ip worker2 find`.
 
 To stop it happening: in your router's settings, reserve the worker's address ("DHCP reservation" or
 "static lease").
+
+### Worker addresses
+
+One worker can have several addresses: a LAN address that DHCP or Wi-Fi roaming changes, an address on a
+private network (`100.64.0.0/10`, for example a VPN-style service) that only some shells on the Mac can reach, and a
+`<hostname>.local` name. Instead of one `HostName`, the Mac keeps a list per worker.
+
+1. `worker-ip NAME manage` edits only the `Host NAME` block in `~/.ssh/config`: it removes any `ProxyCommand` line(s)
+   (printing them), adds `ProxyCommand worker-connect %n %p   # managed by worker-ip`, keeps every other line
+   (`User`, `HostKeyAlias`, `ControlMaster`, `ControlPersist` ...) and saves a private backup first. If the old
+   ProxyCommand or `HostName` contained IPv4 addresses, they seed the list in order, with `100.64.0.0/10` addresses last.
+2. `worker-connect NAME PORT` (run by ssh) reads `~/.config/mac-linux-worker/addresses/NAME`. Without that file it uses the
+   entry's `HostName`. It checks each address with a short TCP probe (`MLW_PROBE_TIMEOUT`, default 2 seconds), connects to the first that
+   answers and moves it to the front of the list. If none answers it prints `worker-connect: NAME unreachable (tried: ...)`
+   and ssh fails with 255. The host key is still checked against `HostKeyAlias`.
+3. `worker-ip NAME refresh` runs `ssh NAME` once, reads `hostname` and the global addresses (Docker and bridge interfaces left out),
+   and merges them: the address that works first, new LAN addresses next, `100.x` and `.local` last, no duplicates, at most 8.
+   `rrun` and `rstat` do this in the background after a good connect, at most every 10 minutes per worker.
+4. `worker-ip NAME set IP` puts `IP` first (a managed entry keeps its `HostName`; an unmanaged one gets `HostName IP` as before),
+   `worker-ip NAME show` prints the list, `worker-ip NAME find` still scans the network by host key and puts the address it finds first.
+
+`rrun` exit codes: 75 means "worker unreachable, no result" (`rrun: worker unreachable: NAME` on stderr); `rrun wait` first retries for
+`RRUN_WAIT_GRACE` seconds (default 180) so an address change does not lose the wait. Timeouts: `RRUN_CONNECT_TIMEOUT` (default 15 s) for `rrun`,
+`MLW_CONNECT_TIMEOUT` (default 8 s) for `rstat`. A dead shared ssh connection (`ControlMaster` socket) is removed before each `rrun` or `rstat` command.
 
 ---
 
@@ -442,10 +607,10 @@ On the Mac:
 
 ```bash
 wtunnel uninstall                                  # if you used the tunnel
-rm ~/bin/{rstat,rrun,wprobe,wdash,worker-ip,wtunnel,worker-status.sh}
+rm ~/bin/{rstat,rrun,wprobe,wdash,command-centre,worker-ip,worker-connect,wtunnel,worker-status.sh}
 ```
 
-Then remove the `Host worker` block from `~/.ssh/config`, the `worker` line from `~/.ssh/known_hosts`
+Then remove the `Host worker` block (and any `Host worker2` blocks) from `~/.ssh/config`, the `worker` line from `~/.ssh/known_hosts`
 (`ssh-keygen -R worker`), the `~/bin` line from `~/.zshrc`, and the worker entries from
 `~/.claude/settings.json` and `~/.claude/CLAUDE.md`.
 
@@ -453,8 +618,10 @@ On the worker:
 
 ```bash
 sudo rm /etc/ssh/sshd_config.d/00-worker.conf /etc/systemd/logind.conf.d/lid.conf
-sudo systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target
+sudo systemctl disable --now mlw-maintain.timer
+sudo rm -rf /usr/local/lib/mac-linux-worker /etc/mac-linux-worker /etc/systemd/system/mlw-maintain.*
 sudo systemctl reload ssh
+sudo systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target   # only needed for workers set up before 1.2.0
 rm -rf ~/jobs ~/repos        # the job folders and project copies
 ```
 

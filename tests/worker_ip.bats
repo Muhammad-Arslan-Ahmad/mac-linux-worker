@@ -7,18 +7,18 @@ RSA_FP="SHA256:qrOhHHEtxjbxx/ey6HQDKzJakN5keoLMm0NZpGkmUsI"
 
 setup() {
   WIP="$BATS_TEST_TMPDIR/wip"; mkdir -p "$WIP"
-  printf 'Host worker\n  HostName 192.168.10.30\n' > "$WIP/config"
+  printf 'Host worker\n  HostName 192.0.2.30\n' > "$WIP/config"
   cat > "$WIP/ssh-keygen" <<STUB
 #!/usr/bin/env bash
 if [ "\$1" = "-l" ] && [ "\$2" = "-F" ]; then
   cat "$WIP/known"
 else
-  echo "256 $FP 192.168.10.30 (ED25519)"
+  echo "256 $FP 192.0.2.30 (ED25519)"
 fi
 STUB
-  printf '#!/usr/bin/env bash\necho "192.168.10.30 ssh-ed25519 AAAA"\n' > "$WIP/ssh-keyscan"
+  printf '#!/usr/bin/env bash\necho "192.0.2.30 ssh-ed25519 AAAA"\n' > "$WIP/ssh-keyscan"
   chmod +x "$WIP/ssh-keygen" "$WIP/ssh-keyscan"
-  export PATH="$WIP:$PATH" WORKER_SSH_CONFIG="$WIP/config"
+  export PATH="$WIP:$PATH" WORKER_SSH_CONFIG="$WIP/config" MLW_CONF_DIR="$WIP/conf"
   unset WORKER_FP
   WORKER_IP="$BATS_TEST_DIRNAME/../bin/worker-ip"
 }
@@ -27,21 +27,21 @@ STUB
   printf '# Host worker found: line 5\nworker ED25519 %s\nworker RSA %s\n' "$FP" "$RSA_FP" > "$WIP/known"
   run "$WORKER_IP" find
   [ "$status" -eq 0 ]
-  [ "$output" = "192.168.10.30" ]
+  [ "$output" = "192.0.2.30" ]
 }
 
 @test "find prefers the ED25519 line when RSA comes first" {
   printf '# Host worker found: line 5\nworker RSA %s\nworker ED25519 %s\n' "$RSA_FP" "$FP" > "$WIP/known"
   run "$WORKER_IP" find
   [ "$status" -eq 0 ]
-  [ "$output" = "192.168.10.30" ]
+  [ "$output" = "192.0.2.30" ]
 }
 
 @test "find copes with the column order bits FINGERPRINT host (TYPE)" {
   printf '# Host worker found: line 5\n256 %s worker (ED25519)\n' "$FP" > "$WIP/known"
   run "$WORKER_IP" find
   [ "$status" -eq 0 ]
-  [ "$output" = "192.168.10.30" ]
+  [ "$output" = "192.0.2.30" ]
 }
 
 @test "find dies clearly when known_hosts has no ED25519 fingerprint" {

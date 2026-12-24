@@ -22,8 +22,15 @@ How the pieces are protected, and what you are trusting. Back to the [README](..
 - **What a job copies:** your project's tracked files and any untracked files that are **not** in
   `.gitignore`. Make sure secrets (`.env`, keys) are in `.gitignore`; otherwise a copy reaches the worker.
   `rrun clean` removes the job's files.
-- **Stay awake:** the worker no longer sleeps with the lid closed, also on battery. Keep it plugged in and
-  ventilated; the setup prints the command to undo this.
+- **Power:** with the lid closed the worker keeps running only while it is on the charger; on battery the
+  lid suspends it, and an empty battery ends in a clean shutdown. Keep it plugged in and ventilated.
+- **Maintenance timer:** an hourly job on the worker (`mlw-maintain.timer`, your worker user, lowest priority)
+  deletes only: the `work/` copy of finished jobs older than the limit (24 hours by default), unused Docker
+  build cache, stopped containers and dangling images. It never touches Docker volumes, running jobs or
+  anything outside `~/jobs` and `~/repos`. Settings: `/etc/mac-linux-worker/maintain.conf`;
+  `maintain.sh --dry-run` shows what it would remove.
+- **Several workers:** each has its own SSH key check (`HostKeyAlias`), so one worker's fingerprint can never
+  vouch for another.
 - **Firewall:** if ufw is on, the setup allows SSH from local address ranges. Those ranges also include
   café and hotel networks, so only take the worker onto networks you trust.
 

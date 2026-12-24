@@ -40,10 +40,13 @@ class Poller(threading.Thread):
 
 
 class App(object):
-    def __init__(self, projects, host, private=False, demo=False, state_dir=None, scale=1.0, with_machines=True):
-        self.host, self.private, self.demo, self.scale = host, private, demo, scale
+    def __init__(self, projects, host, private=False, demo=False, state_dir=None, scale=1.0, with_machines=True, workers=None):
+        self.hosts = list(workers or [host])
+        self.host, self.private, self.demo, self.scale = self.hosts[0], private, demo, scale
+        self.jobs_host = self.host if len(self.hosts) == 1 else None  # None: rrun asks every worker
         self.with_machines = with_machines
-        self.state = model.State(projects, host=host, private=private, state_dir=state_dir, persist=not demo)
+        self.state = model.State(projects, host=self.host, private=private, state_dir=state_dir, persist=not demo,
+                                 workers=self.hosts)
         self.stop = threading.Event()
         self.threads = []
         self.ALLOWED_HOSTS = set()  # Host headers we answer; anything else is refused (blocks DNS-rebinding pages)
@@ -70,12 +73,12 @@ class App(object):
         while not self.stop.is_set():
             try:
                 start = time.time()
-                t_ms, l, r, battery = machines.poll_once(self.host)
-                self.state.set_machines(t_ms, l, r, battery)
-                if r and time.time() - last_jobs > 10 * self.scale:
+                t_ms, l, results = machines.poll_once(self.hosts)
+                self.state.set_workers(t_ms, l, results)
+                if any(r[1] for r in results) and time.time() - last_jobs > 10 * self.scale:
                     last_jobs = time.time()
                     try:
-                        self.state.set_jobs_text(jobs.ls_text(self.host, max_age=0), t_ms)
+                        self.state.set_jobs_text(jobs.ls_text(self.jobs_host, max_age=0), t_ms)
                     except Unavailable:
                         pass
                 self.stop.wait(max(0.2 * min(1.0, self.scale), 2 * self.scale - (time.time() - start)))
@@ -97,7 +100,7 @@ class App(object):
             else:
                 st.set_block(p.id, name, {"status": "not_configured", "items": []})
         source("agents", agents.AgentsSource(p), 10)
-        source("jobs", jobs.JobsSource(p, self.host), 10)
+        source("jobs", jobs.JobsSource(p, self.jobs_host), 10)
         source("worktrees", git.WorktreesSource(p), 30)
         source("prs", github.GithubSource(p), 60)
         source("tickets", tickets.TicketsSource(p), 60)
@@ -213,9 +216,13 @@ class Handler(BaseHTTPRequestHandler):
 
 def build(port=8765, host=None, config_dir=None, private=False, demo=False, state_dir=None, scale=1.0, with_machines=True):
     """Create the app and the (not yet serving) HTTP server bound to 127.0.0.1. Returns (httpd, app)."""
-    host = host or os.environ.get("RHOST", "worker")
+    host = host or os.environ.get("RHOST")
+    if host and not config.MACHINE_NAME.match(host):
+        raise ValueError("bad machine name %r" % host)
+    workers = [host] if host else ["worker"] if demo else config.load_workers()
     projects = config.load_projects(config_dir)
-    app = App(projects, host, private=private, demo=demo, state_dir=state_dir, scale=scale, with_machines=with_machines)
+    app = App(projects, workers[0], private=private, demo=demo, state_dir=state_dir, scale=scale,
+              with_machines=with_machines, workers=workers)
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     httpd.app = app
     p = httpd.server_address[1]
@@ -226,7 +233,7 @@ def build(port=8765, host=None, config_dir=None, private=False, demo=False, stat
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Command centre: projects, agents, jobs and PRs on one localhost page.")
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--host", default=os.environ.get("RHOST", "worker"), help="ssh alias of the worker")
+    ap.add_argument("--host", default=None, help="watch only this worker (ssh alias); default: every worker in machines.conf")
     ap.add_argument("--no-open", action="store_true", help="do not open the browser")
     ap.add_argument("--private", action="store_true", help="hide real machine names (for screenshots)")
     ap.add_argument("--demo", action="store_true", help="serve made-up data, read nothing and run nothing")
@@ -239,7 +246,11 @@ def main(argv=None):
         except ImportError:
             print("command-centre: demo data is not installed", file=sys.stderr)
             return 1
-    httpd, app = build(a.port, a.host, a.config_dir, a.private, a.demo)
+    try:
+        httpd, app = build(a.port, a.host, a.config_dir, a.private, a.demo)
+    except ValueError as e:
+        print("command-centre: %s" % e, file=sys.stderr)
+        return 2
     app.start()
     url = "http://127.0.0.1:%d" % a.port
     print("command-centre on %s (Ctrl-C to stop)" % url, flush=True)

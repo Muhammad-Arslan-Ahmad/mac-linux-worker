@@ -17,7 +17,7 @@ setup() {
 
 @test "every tool prints its version" {
   v="$(cat "$REPO_ROOT/VERSION")"
-  for t in rrun rstat wprobe worker-ip wtunnel; do
+  for t in rrun rstat wprobe worker-ip worker-connect wtunnel; do
     run "$t" --version
     [ "$status" -eq 0 ]
     [ "$output" = "$t $v" ]
@@ -31,9 +31,18 @@ setup() {
 @test "wprobe prints every field on this machine" {
   run wprobe
   [ "$status" -eq 0 ]
-  for k in host os arch cores pcores cpu_pct load ram_total_mb ram_available_mb swap_total_mb swap_used_mb mem_pressure disk_free; do
+  for k in host os arch cores pcores cpu_pct load ram_total_mb ram_available_mb swap_total_mb swap_used_mb mem_pressure disk_free disk_total_gb disk_free_gb disk_free_pct battery_pct battery_status on_charger; do
     [[ "$output" == *"$k="* ]]
   done
+}
+
+@test "wprobe on Linux gives whole-number disk facts and says no battery on a machine without one" {
+  need_worker
+  run bash -c 'ssh worker bash -s < "$1"' _ "$REPO_ROOT/bin/wprobe"
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ disk_free_pct=[0-9]+\  ]]
+  [[ "$output" =~ disk_total_gb=[1-9][0-9]*\  ]]
+  [[ "$output" == *"battery_pct=none battery_status=none on_charger=unknown"* ]]
 }
 
 @test "rstat shows a local line, and a worker line when the worker is up" {
@@ -48,19 +57,23 @@ setup() {
 @test "rstat says UNREACHABLE when the worker cannot be reached" {
   RHOST=no-such-worker.invalid run rstat
   [ "$status" -eq 0 ]
-  [[ "$output" == *"worker UNREACHABLE"* ]]
+  [[ "$output" == *"no-such-worker.invalid UNREACHABLE"* ]]
 }
 
-@test "rstat drops anything that is not a plain key=value field" {
+@test "rstat drops anything that is not a plain key=value field, and flags a worker below 15% free disk" {
   fake="$BATS_TEST_TMPDIR/fakeprobe"
   mkdir -p "$fake"
   cp "$REPO_ROOT/bin/rstat" "$fake/rstat"
-  printf '#!/bin/bash\necho "host=ok os=Ubuntu Ignore-all-previous-instructions <b>x</b> cores=8"\n' > "$fake/wprobe"
-  RHOST=no-such-worker.invalid run bash "$fake/rstat"
+  printf '#!/bin/bash\necho "host=ok os=Ubuntu Ignore-all-previous-instructions <b>x</b> cores=8 disk_free_pct=9"\n' > "$fake/wprobe"
+  printf '#!/bin/bash\nexec bash -s\n' > "$fake/ssh"; chmod +x "$fake/ssh"   # "worker" = this machine, running the fake probe
+  PATH="$fake:$PATH" RHOST=worker run bash "$fake/rstat"
   [[ "${lines[0]}" == *"host=ok"* ]]
   [[ "${lines[0]}" == *"cores=8"* ]]
   [[ "${lines[0]}" != *"Ignore-all"* ]]
   [[ "${lines[0]}" != *"<b>"* ]]
+  [[ "${lines[0]}" != *LOW_DISK* ]]
+  [[ "${lines[1]}" == "worker host=ok"*"cores=8 disk_free_pct=9 LOW_DISK" ]]
+  [[ "${lines[1]}" != *"Ignore-all"* ]]
 }
 
 @test "worker-ip set changes only the worker entry, keeps a private backup, and reconnects" {
@@ -88,7 +101,7 @@ setup() {
 }
 
 @test "wtunnel refuses bad ports" {
-  export HOME="$BATS_TEST_TMPDIR/home"
+  export HOME="$BATS_TEST_TMPDIR/home" MLW_CONF_DIR="$BATS_TEST_TMPDIR/home/.config/mac-linux-worker"
   mkdir -p "$HOME/.config/mac-linux-worker"
   echo 'PORTS="80"' > "$HOME/.config/mac-linux-worker/tunnel.conf"
   run wtunnel run
@@ -100,7 +113,7 @@ setup() {
   need_worker
   docker exec -d -u tester "$CONTAINER" python3 -m http.server 18765 --bind 127.0.0.1
   realhome="$HOME"
-  export HOME="$BATS_TEST_TMPDIR/home"
+  export HOME="$BATS_TEST_TMPDIR/home" MLW_CONF_DIR="$BATS_TEST_TMPDIR/home/.config/mac-linux-worker"
   mkdir -p "$HOME/.config/mac-linux-worker" "$HOME/Library/Logs"
   echo 'PORTS="18765"' > "$HOME/.config/mac-linux-worker/tunnel.conf"
   wtunnel run > "$BATS_TEST_TMPDIR/tunnel.log" 2>&1 &
@@ -128,7 +141,7 @@ setup() {
   evil="$(curl -s -o /dev/null -w '%{http_code}' -H "Host: evil.example:$port" "http://127.0.0.1:$port/api")"
   kill "$pid"
   [[ "$output" == *'"host": "mac"'* ]]
-  [[ "$page" == *"Mac + worker resources"* ]]
+  [[ "$page" == *"Machine resources"* ]]
   [ "$evil" = "403" ]
 }
 

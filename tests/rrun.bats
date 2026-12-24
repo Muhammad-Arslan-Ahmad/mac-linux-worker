@@ -109,7 +109,7 @@ setup() {
 work_gone() {
   local i
   for i in $(seq 1 30); do
-    ssh -o BatchMode=yes worker "test ! -e ~/jobs/$1/work" && return 0
+    ssh -o BatchMode=yes worker "test ! -e ~/jobs/testmac/$1/work" && return 0
     sleep 1
   done
   return 1
@@ -121,7 +121,7 @@ work_gone() {
   rrun run -n "$name" -r --clean -- bash -c 'echo built > out.txt'
   rrun wait "$name"
   work_gone "$name"
-  run ssh -o BatchMode=yes worker "cd ~/jobs/$name && cat exit && test -s log && test -s cmd && echo kept"
+  run ssh -o BatchMode=yes worker "cd ~/jobs/testmac/$name && cat exit && test -s log && test -s cmd && echo kept"
   [[ "$output" == *"kept"* ]]
   run rrun fetch "$name"
   [ "$status" -eq 0 ]
@@ -137,7 +137,7 @@ work_gone() {
   rrun run -n "$keep" -- true
   rrun wait "$name"; rrun wait "$keep"
   work_gone "$name"
-  run ssh -o BatchMode=yes worker "test -d ~/jobs/$keep/work && echo present"
+  run ssh -o BatchMode=yes worker "test -d ~/jobs/testmac/$keep/work && echo present"
   [[ "$output" == *"present"* ]]
   rrun clean "$name"; rrun clean "$keep"
 }
@@ -173,6 +173,12 @@ work_gone() {
   [ "$status" -ne 0 ]
   run rrun gc --older 1h --prefix '('
   [ "$status" -ne 0 ]
+}
+
+@test "rrun gc exits 75 when the worker cannot be reached" {
+  RHOST=worker3 RRUN_CONNECT_TIMEOUT=2 run rrun gc --older 1h --prefix x
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"worker unreachable: worker3"* ]]
 }
 
 @test "rm_tree falls back to a root container when plain rm fails" {

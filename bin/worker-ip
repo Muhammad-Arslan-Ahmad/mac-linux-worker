@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# worker-ip: find the worker on the local network and point the "worker" ssh entry at it.
-#   worker-ip            find the worker by its SSH host key, then update ~/.ssh/config if the IP changed
-#   worker-ip find       only print the worker's current IP
-#   worker-ip set IP     point the "worker" entry at IP and test it
-#   worker-ip show       print the IP the "worker" entry uses now
-#   worker-ip --version  print the version
+# worker-ip: keep a worker reachable when its address changes.
+#   worker-ip [NAME]            find the worker by its SSH host key, then update ~/.ssh/config if the IP changed
+#   worker-ip [NAME] find       only print the worker's current IP (and put it first in the address list)
+#   worker-ip [NAME] set IP     put IP first in the address list (an unmanaged entry also gets HostName IP) and test it
+#   worker-ip [NAME] show       print the address list (and the HostName when the entry is not managed)
+#   worker-ip [NAME] manage     make the entry use "ProxyCommand worker-connect %n %p" and seed the address list
+#   worker-ip [NAME] refresh    ask the worker for its addresses and merge them into the list
+#   worker-ip --version         print the version
+# NAME is an ssh alias from machines.conf; it defaults to the first one (or "worker").
+# The candidate addresses live in ~/.config/mac-linux-worker/addresses/NAME (MLW_CONF_DIR changes the folder),
+# one per line, best first; worker-connect tries them in order. rrun and rstat run "refresh" for you every 10 minutes.
 # The worker is recognised by its SSH host key fingerprint (saved in ~/.ssh/known_hosts under the
-# name "worker", because the config uses HostKeyAlias worker), so a new IP never needs a new key check.
-# Override the fingerprint with WORKER_FP=SHA256:... if known_hosts has no "worker" line.
+# name NAME, because the config uses HostKeyAlias NAME), so a new IP never needs a new key check.
+# Override the fingerprint with WORKER_FP=SHA256:... if known_hosts has no NAME line.
 # The scan only finds the address; the real login still checks the worker's key against known_hosts,
 # so keep StrictHostKeyChecking on (the default) and a look-alike machine can only cause a failed login.
 set -euo pipefail
@@ -16,21 +21,61 @@ if [ "${1:-}" = "--version" ]; then
   echo "worker-ip $(cat "$_d/../VERSION" "$_d/VERSION" 2>/dev/null | head -1 || true)"; exit 0
 fi
 CONFIG="${WORKER_SSH_CONFIG:-$HOME/.ssh/config}"
+CONF_DIR="${MLW_CONF_DIR:-$HOME/.config/mac-linux-worker}"
+ADDR_DIR="$CONF_DIR/addresses"
+MARK="# managed by worker-ip"
 die() { echo "worker-ip: $*" >&2; exit 1; }
+
+NAME=""
+case "${1:-auto}" in find|show|set|auto|manage|refresh|-*) ;; *) NAME=$1; shift ;; esac
+if [ -z "$NAME" ]; then
+  NAME=${RHOST:-}
+  if [ -z "$NAME" ] && [ -f "$CONF_DIR/machines.conf" ]; then
+    # shellcheck disable=SC1090,SC1091,SC2086
+    NAME=$( WORKERS=""; . "$CONF_DIR/machines.conf" >/dev/null 2>&1; set -f; set -- $WORKERS; printf '%s' "${1:-}" )
+  fi
+  NAME=${NAME:-worker}
+fi
+if ! [[ "$NAME" =~ ^[A-Za-z0-9._-]+$ ]] || [[ "$NAME" == -* ]]; then die "bad worker name: $NAME"; fi
+LIST="$ADDR_DIR/$NAME"
 
 fingerprint() {
   if [ -n "${WORKER_FP:-}" ]; then echo "$WORKER_FP"; return; fi
-  # prints "worker ED25519 SHA256:..." (or "256 SHA256:... worker (ED25519)"): take the SHA256: field of the ED25519 line
-  ssh-keygen -l -F worker 2>/dev/null | awk '/ED25519/ {for (i = 1; i <= NF; i++) if ($i ~ /^SHA256:/) {print $i; exit}}'
+  # prints "NAME ED25519 SHA256:..." (or "256 SHA256:... worker (ED25519)"): take the SHA256: field of the ED25519 line
+  ssh-keygen -l -F "$NAME" 2>/dev/null | awk '/ED25519/ {for (i = 1; i <= NF; i++) if ($i ~ /^SHA256:/) {print $i; exit}}'
 }
 
-current() { awk '/^Host worker$/ {f=1; next} /^(Host|Match)[ \t]/ {f=0} f && tolower($0) ~ /^[ \t]*hostname[ \t=]/ {sub(/^[ \t]*[Hh]ost[Nn]ame[ \t=]+/, ""); print $1; exit}' "$CONFIG"; }
+block() { awk -v n="$NAME" '$0 == "Host " n {f=1; next} /^(Host|Match)[ \t]/ {f=0} f' "$CONFIG"; }
+current() { block | awk 'tolower($0) ~ /^[ \t]*hostname[ \t=]/ {sub(/^[ \t]*[Hh]ost[Nn]ame[ \t=]+/, ""); print $1; exit}'; }
+proxies() { block | grep -iE '^[[:space:]]*ProxyCommand[[:space:]=]' || true; }
+managed() { proxies | grep -qF "$MARK"; }
+need_entry() { grep -qx "Host $NAME" "$CONFIG" || die "no \"Host $NAME\" entry in $CONFIG (see README, Mac step 2)"; }
 
+# ---- the address list ----
+list_read() { if [ -f "$LIST" ]; then grep -E '^[A-Za-z0-9._:-]+$' "$LIST" || true; fi; }
+list_write() {       # stdin -> the list, atomically, private
+  local tmp
+  ( umask 077; mkdir -p "$ADDR_DIR" )
+  tmp=$(umask 077; mktemp "$ADDR_DIR/.tmp.XXXXXX")
+  cat > "$tmp"; mv -f "$tmp" "$LIST"
+}
+arrange() {          # dedupe; LAN addresses, then 100.64.0.0/10, then names (.local); "first" keeps line 1 in front; at most 8
+  awk -v keep="${1:-}" '
+    function cls(a,  p) {
+      if (a ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { split(a, p, "."); return (p[1] == 100 && p[2] >= 64 && p[2] <= 127) ? 1 : 0 }
+      return 2
+    }
+    NF && !seen[$1]++ { n++; if (keep == "first" && n == 1) { head = $1; next } c = cls($1); l[c] = l[c] $1 "\n" }
+    END { if (head != "") printf "%s\n", head; printf "%s%s%s", l[0], l[1], l[2] }' | head -n 8
+}
+list_front() { { echo "$1"; list_read; } | arrange first | list_write; }
+
+# ---- find / set ----
 find_ip() {
   local fp ip iface net tmp
   fp=$(fingerprint)
-  [ -n "$fp" ] || die "no saved fingerprint for \"worker\" in ~/.ssh/known_hosts; set WORKER_FP=SHA256:..."
-  case "$fp" in SHA256:*) ;; *) die "fingerprint \"$fp\" does not start with SHA256:; fix WORKER_FP or the \"worker\" line in ~/.ssh/known_hosts" ;; esac
+  [ -n "$fp" ] || die "no saved fingerprint for \"$NAME\" in ~/.ssh/known_hosts; set WORKER_FP=SHA256:..."
+  case "$fp" in SHA256:*) ;; *) die "fingerprint \"$fp\" does not start with SHA256:; fix WORKER_FP or the \"$NAME\" line in ~/.ssh/known_hosts" ;; esac
   ip=$(current || true)
   # 1) the IP we already use
   if [ -n "$ip" ] && [ "$(ssh-keyscan -T 2 -t ed25519 "$ip" 2>/dev/null | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')" = "$fp" ]; then
@@ -53,29 +98,118 @@ find_ip() {
   cat "$tmp/found"; rm -rf "$tmp"
 }
 
+find_cmd() {
+  local ip; ip=$(find_ip)
+  if [ -f "$LIST" ]; then list_front "$ip"; fi
+  echo "$ip"
+}
+
 set_ip() {
   local new=$1 old
   [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "not an IPv4 address: $new"
-  grep -q '^Host worker$' "$CONFIG" || die "no \"Host worker\" entry in ~/.ssh/config (see README, Mac step 2)"
-  old=$(current)
-  if [ "$old" = "$new" ]; then echo "worker is already $new"; else
-    ( umask 077; cp "$CONFIG" "$CONFIG.bak-$(date +%Y%m%d%H%M%S)" )
-    local tmp; tmp=$(umask 077; mktemp)
-    awk -v ip="$new" '/^Host worker$/ {f=1; print; next} /^(Host|Match)[ \t]/ {f=0}
-      f && tolower($0) ~ /^[ \t]*hostname[ \t=]/ {print "  HostName " ip; next} {print}' "$CONFIG" > "$tmp"
-    cat "$tmp" > "$CONFIG"   # write in place: keeps a symlinked config and its permissions
-    rm -f "$tmp"
-    [ "$(current)" = "$new" ] || die "could not update the HostName line of \"Host worker\"; edit ~/.ssh/config by hand"
-    echo "worker: $old -> $new (backup of the old config kept next to it)"
+  need_entry
+  list_front "$new"
+  if managed; then
+    echo "$NAME: $new is now first in the address list"
+  else
+    [ -z "$(proxies)" ] || echo "worker-ip: $NAME has a hand-made ProxyCommand that ignores HostName; run: worker-ip $NAME manage" >&2
+    old=$(current)
+    if [ "$old" = "$new" ]; then echo "$NAME is already $new"; else
+      ( umask 077; cp "$CONFIG" "$CONFIG.bak-$(date +%Y%m%d%H%M%S)" )
+      local tmp; tmp=$(umask 077; mktemp)
+      awk -v ip="$new" -v n="$NAME" '$0 == "Host " n {f=1; print; next} /^(Host|Match)[ \t]/ {f=0}
+        f && tolower($0) ~ /^[ \t]*hostname[ \t=]/ {print "  HostName " ip; next} {print}' "$CONFIG" > "$tmp"
+      cat "$tmp" > "$CONFIG"   # write in place: keeps a symlinked config and its permissions
+      rm -f "$tmp"
+      [ "$(current)" = "$new" ] || die "could not update the HostName line of \"Host $NAME\"; edit ~/.ssh/config by hand"
+      echo "$NAME: $old -> $new (backup of the old config kept next to it)"
+    fi
   fi
-  ssh -O exit worker 2>/dev/null || true   # drop a shared connection to the old address
-  ssh -o BatchMode=yes -o ConnectTimeout=5 worker 'echo "reached $(hostname) as $(whoami)"' || die "ssh worker still fails"
+  ssh -O exit "$NAME" 2>/dev/null || true   # drop a shared connection to the old address
+  ssh -o BatchMode=yes -o ConnectTimeout=5 "$NAME" 'echo "reached $(hostname) as $(whoami)"' || die "ssh $NAME still fails"
+}
+
+show_cmd() {
+  list_read
+  if ! managed; then current || true; fi
+}
+
+# ---- manage ----
+manage_cmd() {
+  local wc old hn tmp line ins=0
+  need_entry
+  wc=$(command -v worker-connect 2>/dev/null || true)
+  [ -n "$wc" ] || wc="$(dirname "$0")/worker-connect"
+  [ -x "$wc" ] || die "worker-connect is not installed (run mac/install.sh)"
+  case "$wc" in /*) ;; *) wc="$(cd "$(dirname "$wc")" && pwd)/$(basename "$wc")" ;; esac
+  case "$wc" in *[[:space:]%\'\"\\]*) die "unsupported characters in the path of worker-connect: $wc" ;; esac
+  line="  ProxyCommand $wc %n %p   $MARK"
+  old=$(proxies)
+  hn=$(current || true)
+  { list_read; printf '%s\n' "$old" | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' || true
+    if [[ "$hn" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "$hn"; fi; } | arrange | list_write
+  [ -n "$old" ] || ins=1
+  tmp=$(umask 077; mktemp)
+  awk -v n="$NAME" -v ins="$ins" -v line="$line" '
+    $0 == "Host " n {f=1; print; if (ins) {print line; placed=1}; next}
+    /^(Host|Match)[ \t]/ {f=0}
+    f && tolower($0) ~ /^[ \t]*proxycommand[ \t=]/ {if (!placed) {print line; placed=1}; next}
+    {print}' "$CONFIG" > "$tmp"
+  if cmp -s "$tmp" "$CONFIG"; then echo "$NAME is already managed"; else
+    ( umask 077; cp "$CONFIG" "$CONFIG.bak-$(date +%Y%m%d%H%M%S)" )
+    cat "$tmp" > "$CONFIG"   # in place: keeps a symlinked config and its permissions
+    [ -z "$old" ] || { echo "replaced:"; printf '%s\n' "$old"; }
+    echo "$NAME now uses: $line (backup of the old config kept next to it)"
+  fi
+  rm -f "$tmp"
+  echo "addresses:"; list_read
+}
+
+# ---- refresh ----
+read -r -d '' REMOTE_ADDRS <<'EOS' || true
+echo "HOST $(hostname -s 2>/dev/null || hostname)"
+if command -v ip >/dev/null 2>&1; then
+  ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(docker|br-|veth|virbr)/ {split($4, a, "/"); print "ADDR " a[1]}'
+else
+  for a in $(hostname -I 2>/dev/null); do
+    case "$a" in 127.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|*:*) ;; *) echo "ADDR $a" ;; esac
+  done
+fi
+EOS
+
+resolves() {
+  if [ "$(uname -s)" = Darwin ]; then dscacheutil -q host -a name "$1" 2>/dev/null | grep -q '^ip_address:'
+  else getent hosts "$1" >/dev/null 2>&1; fi
+}
+
+refresh_cmd() {
+  local auto=${1:-} stamp now last out host first
+  stamp="$ADDR_DIR/.refreshed-$NAME"
+  now=$(date +%s)
+  if [ "$auto" = --auto ]; then
+    [ -f "$LIST" ] || return 0
+    last=$(cat "$stamp" 2>/dev/null || echo 0)
+    [[ "$last" =~ ^[0-9]+$ ]] || last=0
+    [ $((now - last)) -ge 600 ] || return 0
+  fi
+  ( umask 077; mkdir -p "$ADDR_DIR"; echo "$now" > "$stamp" )
+  out=$(ssh -o BatchMode=yes -o ConnectTimeout="${MLW_CONNECT_TIMEOUT:-8}" "$NAME" bash -s <<<"$REMOTE_ADDRS") || die "cannot reach $NAME"
+  host=$(printf '%s\n' "$out" | sed -n 's/^HOST //p' | head -1)
+  first=$(list_read | head -1)
+  { [ -z "$first" ] || echo "$first"
+    printf '%s\n' "$out" | sed -n 's/^ADDR //p' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' || true
+    list_read | tail -n +2
+    if [[ "$host" =~ ^[A-Za-z0-9-]+$ ]] && resolves "$host.local"; then echo "$host.local"; fi
+  } | arrange "${first:+first}" | list_write
+  [ "$auto" = --auto ] || list_read
 }
 
 case "${1:-auto}" in
-  find) find_ip ;;
-  show) current ;;
+  find) find_cmd ;;
+  show) show_cmd ;;
   set)  [ -n "${2:-}" ] || die "usage: worker-ip set IP"; set_ip "$2" ;;
+  manage) manage_cmd ;;
+  refresh) refresh_cmd "${2:-}" ;;
   auto) ip=$(find_ip); set_ip "$ip" ;;
-  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

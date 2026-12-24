@@ -1,25 +1,90 @@
 #!/usr/bin/env bash
-# rstat: live CPU, RAM, swap and disk facts for this machine and the worker, side by side.
-# Usage: rstat          (worker ssh alias comes from $RHOST, default "worker")
+# rstat: live CPU, RAM, swap, disk and battery facts for this machine and every worker, side by side.
+# Usage: rstat [--wait [--timeout SECONDS]] [--on NAME]   (--wait blocks until the workers answer, exit 75 on timeout; workers come from ~/.config/mac-linux-worker/machines.conf, or $RHOST for just one)
+# A worker line ends with LOW_DISK when less than 15% of its disk is free.
 if [ "${1:-}" = "--version" ]; then
   _d=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
   echo "rstat $(cat "$_d/../VERSION" "$_d/VERSION" 2>/dev/null | head -1 || true)"; exit 0
 fi
-HOST="${RHOST:-worker}"
 PROBE="$(dirname "$(readlink "$0" 2>/dev/null || echo "$0")")/wprobe"
 [ -f "$PROBE" ] || PROBE="$HOME/bin/wprobe"
 
+CONF="${MLW_CONF_DIR:-$HOME/.config/mac-linux-worker}/machines.conf"
+WAIT=0; WTIMEOUT=300; ON=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --wait) WAIT=1; shift ;;
+    --timeout) WTIMEOUT="${2:-}"; shift 2 || exit 1 ;;
+    --on) ON="${2:-}"; shift 2 || exit 1 ;;
+    *) echo "usage: rstat [--wait [--timeout SECONDS]] [--on NAME]" >&2; exit 1 ;;
+  esac
+done
+[[ "$WTIMEOUT" =~ ^[0-9]+$ ]] || { echo "rstat: bad --timeout: $WTIMEOUT" >&2; exit 1; }
+CT="${MLW_CONNECT_TIMEOUT:-8}"
+[[ "$CT" =~ ^[0-9]+$ ]] || CT=8
+WIP="$(dirname "$(readlink "$0" 2>/dev/null || echo "$0")")/worker-ip"; [ -x "$WIP" ] || WIP=$(command -v worker-ip || true)
+fix_master() {       # a dead ssh ControlMaster leaves its socket behind: drop it so the next connect is clean
+  local w=$1 cp
+  ssh -o BatchMode=yes -O check "$w" >/dev/null 2>&1 && return 0
+  cp=$(ssh -G "$w" 2>/dev/null | awk '$1 == "controlpath" {print $2; exit}')
+  [ -n "$cp" ] && [ "$cp" != none ] && [ -S "$cp" ] && [ -O "$cp" ] || return 0
+  ssh -O exit "$w" >/dev/null 2>&1 || true
+  if [ -S "$cp" ] && [ -O "$cp" ]; then rm -f "$cp"; fi
+  return 0
+}
+if [ -n "$ON" ]; then
+  WORKERS=$ON
+elif [ -n "${RHOST:-}" ]; then
+  WORKERS=$RHOST
+else
+  WORKERS=""
+  # shellcheck source=/dev/null
+  if [ -f "$CONF" ]; then WORKERS=$( WORKERS=""; . "$CONF" >/dev/null 2>&1; printf '%s' "$WORKERS" ); fi
+  case "$WORKERS" in *[![:space:]]*) ;; *) WORKERS=worker ;; esac
+fi
+set -f
+for w in $WORKERS; do
+  if ! [[ "$w" =~ ^[A-Za-z0-9._@-]+$ ]] || [[ "$w" == -* ]]; then echo "rstat: bad worker name '$w' (see $CONF)" >&2; exit 1; fi
+done
+set +f
+for w in $WORKERS; do fix_master "$w"; done
+
+if [ "$WAIT" = 1 ]; then       # block until every selected worker answers, or the timeout passes (exit 75)
+  end=$(( $(date +%s) + WTIMEOUT )); last=0; pending=$WORKERS
+  while :; do
+    still=""
+    for w in $pending; do
+      t=$(( end - $(date +%s) )); [ "$t" -le "$CT" ] || t=$CT; [ "$t" -ge 1 ] || t=1
+      ssh -o BatchMode=yes -o ConnectTimeout="$t" "$w" true >/dev/null 2>&1 || still="$still $w"
+    done
+    pending=${still# }
+    [ -n "$pending" ] || exit 0
+    now=$(date +%s)
+    if [ "$now" -ge "$end" ]; then echo "rstat: worker unreachable: $pending" >&2; exit 75; fi
+    if [ $((now - last)) -ge 10 ]; then echo "rstat: waiting for $pending ($((end - now)) s left)" >&2; last=$now; fi
+    sleep 1
+  done
+fi
+
 tmp=$(mktemp -d)
 bash "$PROBE" > "$tmp/local" 2>/dev/null &
-ssh -o BatchMode=yes -o ConnectTimeout=3 "$HOST" bash -s < "$PROBE" > "$tmp/worker" 2>/dev/null &
+for w in $WORKERS; do
+  ssh -o BatchMode=yes -o ConnectTimeout="$CT" "$w" bash -s < "$PROBE" > "$tmp/w.$w" 2>/dev/null &
+done
 wait
 # Keep only well-formed key=value fields, so odd text from a machine (hostname, OS name) can never
 # reach Claude's session context as free text.
 clean() { tr ' ' '\n' < "$1" | grep -E '^[a-z_]+=[A-Za-z0-9._/%:+-]*$' | tr '\n' ' '; }
-echo "local  $(clean "$tmp/local")"
-if [ -s "$tmp/worker" ]; then
-  echo "worker $(clean "$tmp/worker")"
-else
-  echo "worker UNREACHABLE at $(date +%H:%M) (ssh $HOST failed)"
-fi
+printf '%-6s %s\n' local "$(clean "$tmp/local")"
+for w in $WORKERS; do
+  if [ -s "$tmp/w.$w" ]; then
+    line=$(clean "$tmp/w.$w")
+    pct=$(printf '%s' "$line" | tr ' ' '\n' | sed -n 's/^disk_free_pct=//p')
+    case "$pct" in ''|*[!0-9]*) ;; *) if [ "$pct" -lt 15 ]; then line="${line}LOW_DISK"; fi ;; esac
+    printf '%-6s %s\n' "$w" "$line"
+    if [ -n "$WIP" ]; then ( "$WIP" "$w" refresh --auto </dev/null >/dev/null 2>&1 & ) >/dev/null 2>&1; fi
+  else
+    printf '%-6s UNREACHABLE at %s (ssh %s failed)\n' "$w" "$(date +%H:%M)" "$w"
+  fi
+done
 rm -rf "$tmp"
