@@ -75,12 +75,17 @@ class DemoTest(unittest.TestCase):
         states = {a["state"] for p in self.s["projects"] for a in p["agents"]["items"]}
         self.assertEqual(states, {"running", "waiting", "idle", "stopped", "finished"})
 
-    def test_two_workers_one_low_on_disk_one_not_charging(self):
+    def test_workers_cover_every_health_state(self):
         m = self.s["machines"]
-        self.assertEqual(len(m["workers"]), 2)
+        self.assertEqual(len(m["workers"]), 4)
+        hs = [w["health"] for w in m["workers"] if w["health"]]
+        self.assertTrue(any(h["uptime_s"] < 900 for h in hs) and any(h["cleanup"] == "missing" for h in hs))
+        self.assertTrue(any(h["io_errors"] for h in hs) and any(h["containers"] is None for h in hs))
+        self.assertTrue(any(w["status"] == "unreachable" and w["last_seen"] for w in m["workers"]))
+        self.assertEqual((m["fleet"]["online"], m["fleet"]["total"]), (3, 4))
         self.assertEqual(m["worker"], m["workers"][0])
         self.assertEqual(set(m["history"]["workers"]), {w["name"] for w in m["workers"]})
-        self.assertLess(min(w["disk_free_pct"] for w in m["workers"]), 10)
+        self.assertLess(min(w["disk_free_pct"] for w in m["workers"] if w["status"] == "ok"), 10)
         self.assertTrue(any(w["battery"] and w["battery"]["status"] == "Not charging" and w["battery"]["on_charger"] for w in m["workers"]))
         ids = {a["id"] for a in self.s["alerts"]}
         self.assertTrue(any(i.endswith("-disk") for i in ids) and any(i.endswith("-not-charging") for i in ids))

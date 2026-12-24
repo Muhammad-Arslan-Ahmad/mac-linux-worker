@@ -239,6 +239,23 @@ class MachinesTests(unittest.TestCase):
         self.assertIsNotNone(d)
         self.assertIsNone(bat)
 
+    def test_health_line_and_unknown_checks(self):
+        h = machines.parse_health("noise\nhealth up_s=600 jobs=2 containers=unknown cleanup=missing io_errors=0 root_ro=no charge_limit=none\n")
+        self.assertEqual(h, {"uptime_s": 600, "jobs": 2, "containers": None, "io_errors": 0, "charge_limit": None,
+                             "cleanup": "missing", "root_ro": False})
+        self.assertIsNone(machines.parse_health("ssh: connect to host: timed out"))
+
+    def test_fleet_totals_and_next_job(self):
+        def w(name, load, cores, avail, disk_pct, jobs=None):
+            return {"name": name, "status": "ok", "load": "%s/0/0" % load, "cores": cores, "ram_available_mb": avail,
+                    "ram_total_mb": 16000, "disk_free_gb": 50, "disk_total_gb": 200, "disk_free_pct": disk_pct,
+                    "health": {"jobs": jobs, "containers": None}}
+        f = machines.fleet([w("big", 8, 8, 20000, 40, 3), w("idle", 0.4, 4, 9000, 50), w("full", 0.1, 4, 15000, 5),
+                            {"name": "gone", "status": "unreachable"}])
+        self.assertEqual((f["online"], f["total"], f["threads"]), (3, 4, 16))
+        self.assertEqual((f["ram_free_max_on"], f["disk_low_on"], f["jobs"], f["containers"]), ("big", "full", 3, None))
+        self.assertEqual(f["next"], "idle")  # "full" is idler but has under 10% free disk, as in rrun --on auto
+
     def test_sample_failure(self):
         proc = subprocess.Popen(["false"], stdout=subprocess.PIPE, universal_newlines=True)
         self.assertEqual(machines.sample(proc), (None, None))
@@ -615,6 +632,24 @@ class ModelTests(TempCase):
         self.assertEqual(st.snapshot()["alerts"], [])
         self.assertTrue(any("Cleared" in e["text"] for e in st.snapshot()["timeline"]))
 
+    def test_health_alerts_and_charge_limit(self):
+        st = model.State([config.parse_project("c", {"name": "C"})], workers=["worker"], state_dir=self.tmp)
+        good = {"host": "h", "cpu_pct": 1.0, "ram_used_pct": 5.0, "ram_total_mb": "100", "ram_available_mb": "95",
+                "swap_total_mb": "100", "swap_used_mb": "5", "cores": "1", "pcores": "1", "disk_free_pct": "50"}
+        held = {"percent": 80, "status": "Not charging", "on_charger": True}
+        st.set_health({"worker": {"uptime_s": 60, "jobs": 1, "containers": 2, "io_errors": 4, "charge_limit": 90,
+                                  "cleanup": "active", "root_ro": False}}, int(self.now * 1000))
+        st.set_workers(int(self.now * 1000), dict(good), [("worker", dict(good), held)])
+        snap = st.snapshot()
+        ids = {a["id"]: a for a in snap["alerts"]}
+        self.assertEqual(set(ids), {"worker-disk-errors", "worker-not-charging"})  # 80% < limit 90 - 5
+        self.assertEqual(ids["worker-disk-errors"]["level"], "critical")
+        self.assertEqual(snap["machines"]["workers"][0]["health"]["jobs"], 1)
+        self.assertEqual(snap["machines"]["fleet"]["jobs"], 1)
+        st.set_health({"worker": None}, int(self.now * 1000) + 1000)  # a failed check keeps the last good one
+        st.set_workers(int(self.now * 1000) + 2000, dict(good), [("worker", dict(good), dict(held, percent=88))])
+        self.assertEqual({a["id"] for a in st.snapshot()["alerts"]}, {"worker-disk-errors"})
+
     def test_two_workers_alerts_and_shape(self):
         st = model.State([config.parse_project("c", {"name": "C"})], workers=["worker", "worker2", "worker3"], state_dir=self.tmp)
         good = {"host": "h", "cpu_pct": 1.0, "ram_used_pct": 5.0, "ram_total_mb": "100", "ram_available_mb": "95",
@@ -626,10 +661,10 @@ class ModelTests(TempCase):
                 ("worker3", None, None)])
         snap = st.snapshot()
         ids = {a["id"]: a for a in snap["alerts"]}
-        self.assertEqual(set(ids), {"worker-disk", "worker2-disk", "worker2-not-charging", "worker3-unreachable"})
+        # 100% and "Not charging" is a laptop holding its charge limit, not a fault
+        self.assertEqual(set(ids), {"worker-disk", "worker2-disk", "worker3-unreachable"})
         self.assertEqual((ids["worker-disk"]["level"], ids["worker2-disk"]["level"]), ("warning", "critical"))
         self.assertEqual(ids["worker2-disk"]["text"], "worker2 disk 8% free: run rrun prune --on worker2")
-        self.assertIn("worker2 is plugged in but not charging", ids["worker2-not-charging"]["text"])
         self.assertEqual(ids["worker3-unreachable"]["level"], "critical")
         m = snap["machines"]
         self.assertEqual([w["name"] for w in m["workers"]], ["worker", "worker2", "worker3"])
@@ -709,7 +744,7 @@ class ModelTests(TempCase):
     def test_snapshot_has_contract_keys(self):
         snap = self.state().snapshot()
         self.assertEqual(set(snap), {"version", "generated_at", "demo", "machines", "alerts", "projects", "timeline"})
-        self.assertEqual(set(snap["machines"]), {"local", "worker", "workers", "history"})
+        self.assertEqual(set(snap["machines"]), {"local", "worker", "workers", "history", "fleet"})
         p = snap["projects"][0]
         self.assertEqual({"id", "name", "github_repo", "now", "needs_you", "alerts", "agents", "jobs", "worktrees", "prs", "tickets",
                           "reviews"} - set(p), set())

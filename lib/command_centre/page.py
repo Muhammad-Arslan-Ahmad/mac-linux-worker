@@ -54,7 +54,7 @@ h1{font-size:20px;line-height:1.2;margin:0;font-weight:650;letter-spacing:-.01em
 .p-haiku{background:color-mix(in srgb,var(--m-haiku) 18%,transparent);color:var(--m-haiku)}
 .p-other{background:var(--neu-bg);color:var(--neu-fg)}
 a.pill:hover{text-decoration:none;filter:brightness(.95)}
-.stopped{background:var(--crit);color:#fff;padding:10px 16px;border-radius:10px;margin:0 0 16px;font-weight:600}
+.srvdown{background:var(--crit);color:#fff;padding:10px 16px;border-radius:10px;margin:0 0 16px;font-weight:600}
 .demo{font-size:12px}
 /* layout */
 .layout{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,3fr);gap:20px;align-items:start}
@@ -140,8 +140,10 @@ details[open]>summary:before{transform:rotate(90deg)}summary:hover{color:var(--i
 .cr{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:2px 0}
 .tl{margin:0;padding:0;list-style:none}.tl li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px;padding:5px 0;font-size:12.5px;border-top:1px solid var(--grid)}
 .tl li:first-child{border-top:0}.tl time{color:var(--mute)}.tl span{overflow-wrap:anywhere}
-.rm{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:12.5px;border-top:1px solid var(--grid);flex-wrap:wrap}
-.rm:first-of-type{border-top:0;padding-top:0}.rm b{width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rm .vals{flex:1;min-width:140px;color:var(--mute)}
+.rm{padding:8px 0;font-size:12.5px;border-top:1px solid var(--grid)}
+.rm .r1{display:flex;align-items:center;gap:8px;min-width:0}.rm .r1 b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rm .r1 .spark{margin-left:auto}.rm .vals{display:block;color:var(--mute);margin-top:1px}
+.rtop+.rm{border-top:0;padding-top:0}
 .spark{width:84px;height:26px;flex:none}.spark path{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .down{color:var(--crit);font-weight:600}
 /* log slide-over */
@@ -181,12 +183,22 @@ details[open]>summary:before{transform:rotate(90deg)}summary:hover{color:var(--i
 .mbar{height:6px;background:var(--grid);border-radius:3px;overflow:hidden;margin-top:6px}
 .mbar.thin{height:4px;margin-top:4px}
 .mbar>span{display:block;height:100%;background:var(--mc);border-radius:3px}
+.mr .mbar>span{background:var(--neu);opacity:.75}.mr .mbar.warn>span{background:var(--warn);opacity:1}.mr .mbar.crit>span{background:var(--crit);opacity:1}
 .mbar.warn>span{background:var(--warn)}.mbar.crit>span{background:var(--crit)}
-.comp .hd2{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--mute);font-weight:550;margin-bottom:5px}
-.comp .stack{height:12px;margin:0 0 6px}
-.comp .stack .u{background:var(--mc)}.comp .stack .a{background:transparent}
-.comp .legend{margin:0 0 8px}
-.comp .legend .dot.av{background:var(--grid);border:1px solid var(--mute)}
+.fleet{grid-template-columns:repeat(5,minmax(0,1fr));margin:14px 0 4px}
+.fleet .tile{background:var(--card);box-shadow:var(--shadow)}.fleet .tile.warn{background:var(--warn-bg)}.fleet .tile.crit{background:var(--crit-bg)}
+.fcap{color:var(--mute);font-size:12px;margin:6px 0 0}
+.mrows{display:flex;flex-direction:column;gap:12px}
+.mr{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(150px,auto);align-items:center;gap:14px}
+.mr .ml{color:var(--mute);font-size:12.5px;font-weight:600}
+.mr .mbar{margin:0;height:8px;border-radius:4px}
+.mr .mv{font-weight:650;font-size:14px;text-align:right;white-space:nowrap;line-height:1.25}
+.mr .mv small{display:block;font-weight:500;color:var(--mute);font-size:11.5px}
+.mr .mv small.w{color:var(--warn-fg);font-weight:600}
+.mfoot{display:flex;flex-wrap:wrap;gap:6px;border-top:1px solid var(--grid);padding-top:12px}
+.mfoot .pill{font-weight:550}
+.warnt{color:var(--warn-fg);font-weight:600}
+.rtop{margin:0 0 8px;font-size:12.5px;color:var(--mute)}
 .charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:20px}
 .chart h3{font-size:15px;margin:0;font-weight:650}.chart .cap{color:var(--mute);font-size:12px;margin:0 0 4px}
 .chart .top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -205,6 +217,7 @@ svg{width:100%;height:auto;display:block;overflow:visible}
 .spark{overflow:visible}
 @media (max-width:1199px){.charts{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:999px){.machines{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:1100px){.fleet{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:620px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
@@ -217,11 +230,12 @@ svg{width:100%;height:auto;display:block;overflow:visible}
 <div class="tb2" id="tb2"></div>
 </div></div>
 <main>
-<div id="stopped" class="stopped" role="alert" hidden>Server stopped: the command centre cannot be reached. Showing the last data.</div>
+<div id="stopped" class="srvdown" role="alert" hidden>Server stopped: the command centre cannot be reached. Showing the last data.</div>
 <section id="v-cc" role="tabpanel" aria-labelledby="tab-cc"><p class="muted">Loading...</p></section>
 <section id="v-res" role="tabpanel" aria-labelledby="tab-res" hidden>
 <div class="rh"><div class="rh1"><h2>Machine resources</h2><div class="chips" id="rpills"></div></div>
-<p class="sum" id="rsum">Loading...</p></div>
+<div class="tiles fleet" id="fleet"></div>
+<p class="fcap">Free RAM is shown per worker and in total, but it is not pooled: one job can use only the RAM of the machine it runs on.</p></div>
 <div class="machines" id="machines"></div>
 <div class="charts">
  <section class="card chart"><div class="top"><div><h3>CPU, % of all cores</h3><p class="cap">Last 6 minutes</p></div><div class="legend" id="lg-cpu"></div></div><svg class="cs" id="cpu" role="img" aria-label="CPU use, last 6 minutes, every machine"></svg></section>
@@ -357,12 +371,16 @@ function timelineCard(p){const it=(S.timeline||[]).filter(e=>e.project===p.id||!
  return `<section class="card" aria-label="Timeline"><h2>Timeline <span class="muted" style="font-weight:400">last 2 h</span></h2>${it.length?`<ul class="tl">${it.slice(0,15).map(li).join('')}</ul>${it.length>15?det('tlmore:'+p.id,'Show '+(it.length-15)+' more',`<ul class="tl">${it.slice(15).map(li).join('')}</ul>`):''}`:'<p class="muted">Nothing in the last 2 hours</p>'}</section>`}
 function spark(h,fs,c){if(!h||h.length<2)return '';const t0=h[0].t,t1=h[h.length-1].t||1;
  const path=(f,cl,dash)=>{let d='';h.forEach((p,i)=>{d+=(i?'L':'M')+(84*(p.t-t0)/(t1-t0||1)).toFixed(1)+' '+(24-24*Math.min(100,p[f]||0)/100+1).toFixed(1)});return `<path d="${d}" stroke="${cl}"${dash?' stroke-dasharray="3 3" opacity=".7"':''}/>`};
- return `<svg class="spark" viewBox="0 0 84 26" role="img" aria-label="CPU (solid) and RAM (dashed) over 6 minutes">${path(fs[0],c)}${path(fs[1],'var(--mute)',1)}</svg>`}
-function railRes(){const ms=mlist();
- const one=m=>{const x=m.d,dp=x&&num(x.disk_free_pct);
-  return x&&x.status==='ok'?`<div class="rm"><b title="${esc(m.name)}">${esc(m.name)}</b>${spark(m.hist,['cpu_pct','ram_used_pct'],m.color)}<span class="vals">CPU ${Math.round(x.cpu_pct)}% · RAM ${Math.round(x.ram_used_pct)}%${m.local?' · swap '+Math.round(x.swap_used_pct):''}${m.local?'%':''}${dp!=null&&!m.local?' · disk '+dp+'% free':''}</span></div>`:`<div class="rm"><b title="${esc(m.name)}">${esc(m.name)}</b><span class="down">unreachable</span></div>`};
- const bat=ms.filter(m=>!m.local&&m.d&&m.d.battery&&num(m.d.battery.percent)!=null).map(m=>{const b=m.d.battery;return `<div class="rm"><b title="${esc(m.name)}">${esc(m.name)}</b><span class="vals">battery ${esc(Math.round(b.percent))}% · ${b.on_charger?'on charger':'on battery'}${/not.charging/i.test(b.status)&&b.on_charger?' · not charging':''}</span></div>`}).join('');
- return `<section class="card" aria-label="Resources"><h2>Resources <a class="r" style="margin-left:auto;font-weight:500" href="#resources">Details</a></h2>${ms.map(one).join('')}${bat}</section>`}
+ return `<svg class="spark" viewBox="0 0 84 26" role="img" aria-label="CPU${fs[1]?' (solid) and RAM (dashed)':''} over 6 minutes">${path(fs[0],c)}${fs[1]?path(fs[1],'var(--mute)',1):''}</svg>`}
+function railRes(){const ms=mlist(),f=S.machines.fleet;
+ const top=f?`<p class="rtop">${f.online}/${f.total} workers up · ${gb(f.ram_free_mb)} GB RAM free · ${esc(f.disk_free_gb)} GB disk free${f.jobs!=null?' · '+plural(f.jobs,'job')+' running':''}</p>`:'';
+ const one=m=>{const x=m.d;
+  if(!x||x.status!=='ok')return `<div class="rm"><div class="r1"><b title="${esc(m.name)}">${esc(m.name)}</b><span class="down">■ not answering</span></div></div>`;
+  const dp=num(x.disk_free_pct),h=x.health||{},b=x.battery,bad=issues(m).filter(z=>z[0]!=='neu').sort((a,c)=>RANK[c[0]]-RANK[a[0]]);
+  const vals=`CPU ${Math.round(x.cpu_pct)}% · RAM ${Math.round(x.ram_used_pct)}%${m.local?' · swap '+Math.round(x.swap_used_pct)+'%':''}${dp!=null?' · disk '+dp+'% free':''}${!m.local&&num(h.jobs)!=null?' · '+plural(h.jobs,'job'):''}${b&&!b.on_charger?' · on battery '+Math.round(b.percent)+'%':''}`;
+  const flag=bad.length?`<span class="${bad[0][0]==='crit'?'down':'warnt'}">${bad[0][0]==='crit'?'■':'▲'} ${esc(bad[0][1])}</span>`:'';
+  return `<div class="rm"><div class="r1"><span class="dot" style="background:${m.color}"></span><b title="${esc(m.name)}">${esc(m.name)}</b>${flag}${spark(m.hist,['cpu_pct'],m.color)}</div><span class="vals">${vals}</span></div>`};
+ return `<section class="card" aria-label="Resources"><h2>Resources <a class="r" style="margin-left:auto;font-weight:500" href="#resources">Details</a></h2>${top}${ms.map(one).join('')}</section>`}
 /* ---- header ---- */
 function healthLine(p){const c=(p.now&&p.now.counts)||{},nr=needRows(p).length,cf=conflicts(p).length;
  const parts=[];if(nr)parts.push([plural(nr,'thing')+' need'+(nr===1?'s':'')+' you',1]);
@@ -377,13 +395,12 @@ function shortAlert(a){const t=String(a.text||''),id=String(a.id||''),sw=t.match
  if(/-not-charging$/.test(id))return id.slice(0,-13)+' not charging';
  if(/-disk$/.test(id)&&bt)return id.slice(0,-5)+' disk '+bt[1]+'% free';
  if(/-unreachable$/.test(id))return id.slice(0,-12)+' unreachable';
+ if(/-disk-errors$/.test(id))return id.slice(0,-12)+' disk errors';
+ if(/-read-only$/.test(id))return id.slice(0,-10)+' disk read-only';
  const f=t.split(/[:.]/)[0];return f.length>30?f.slice(0,29)+'…':f}
 function alertPills(){return (S.alerts||[]).map(a=>{const l=LV[a.level]||LV.info;return `<span class="pill p-${esc(a.level)}" title="${esc(a.text)}">${l[0]} ${esc(shortAlert(a))}</span>`}).join('')}
-function machinePills(){const al=S.alerts||[],out=al.map(a=>{const l=LV[a.level]||LV.info;return `<span class="pill p-${esc(a.level)}" title="${esc(a.text)}">${l[0]} ${esc(shortAlert(a))}</span>`});
- for(const m of mlist().filter(x=>!x.local)){const n=m.name,d=m.d,b=d&&d.battery;
-  if(al.some(a=>String(a.id).startsWith(n+'-')))continue;
-  if(!d||d.status!=='ok')out.push(`<span class="pill p-critical">■ ${esc(n)} unreachable</span>`);
-  else out.push(`<span class="pill p-neu" title="${esc(n)}${b?' battery '+esc(Math.round(b.percent))+'%':''}${num(d.disk_free_pct)!=null?', disk '+esc(d.disk_free_pct)+'% free':''}">${esc(n)} ${b?esc(Math.round(b.percent))+'%'+(b.on_charger?' on charger':''):'ok'}</span>`)}
+function machinePills(){const f=S.machines&&S.machines.fleet,out=[alertPills()];
+ if(f&&f.total&&f.online===f.total)out.push(`<span class="pill p-neu" title="Every worker answers">${f.online}/${f.total} workers up</span>`);
  return out.join('')}
 function curProj(){const ps=S.projects||[];let p=ps.find(x=>x.id===projId);if(!p){p=ps[0]||null;if(p)projId=p.id}return p}
 function setHeader(p){const ps=S.projects||[];
@@ -436,48 +453,65 @@ function pressInfo(p){p=String(p||'');let s=p,sub='';
  return {s,word,sub,ic,cls:s==='warning'?'warn':s==='critical'?'crit':''}}
 function tile(l,v,s,cls,bar){return `<div class="tile${cls?' '+cls:''}"><div class="l">${esc(l)}</div><div class="v">${v}</div><div class="s">${s||''}</div>${bar||''}</div>`}
 function threads(d){return num(d.cores)}
+function load1(d){const v=parseFloat(String(d.load||'').split('/')[0]);return isFinite(v)?v:null}
+function issues(m){const d=m.d,out=[];if(!d||d.status!=='ok')return [['crit','Unreachable']];
+ const h=d.health||{},dp=num(d.disk_free_pct),l=load1(d),th=num(d.cores),b=d.battery,pr=pressInfo(d.mem_pressure);
+ const ru=num(d.ram_used_pct)||0,sw=num(d.swap_used_pct)||0;
+ if(h.io_errors)out.push(['crit','Disk errors']);if(h.root_ro)out.push(['crit','Disk read-only']);
+ if(dp!=null&&dp<10)out.push(['crit','Disk almost full']);else if(dp!=null&&dp<15)out.push(['warn','Low disk']);
+ if(pr.s==='critical'||ru>97)out.push(['crit','Out of memory']);
+ else if(pr.s==='warning'||(m.local?sw>80:ru>90))out.push(['warn',m.local?'Memory pressure':'Low memory']);
+ if(l!=null&&th){if(l/th>1.5)out.push(['warn','Overloaded']);else if(l/th>1)out.push(['neu','Busy'])}
+ if(b&&!b.on_charger&&b.percent<40)out.push(['warn','On battery '+Math.round(b.percent)+'%']);
+ if((S.alerts||[]).some(a=>a.id===m.name+'-not-charging'))out.push(['warn','Not charging']);
+ if(!m.local){if(!d.health)out.push(['neu','Health unknown']);
+  else if(h.io_errors==null||h.root_ro==null)out.push(['neu','Disk check unknown'])}
+ return out}
+const RANK={crit:3,warn:2,neu:1},ICON={crit:'■',warn:'▲',neu:'●'};
+function healthPill(m){const is=issues(m).sort((a,b)=>RANK[b[0]]-RANK[a[0]]);
+ if(!is.length)return pill('good','● Healthy','No problems found');
+ return pill(is[0][0],ICON[is[0][0]]+' '+is[0][1]+(is.length>1?' +'+(is.length-1):''),is.map(x=>x[1]).join(', '))}
+function mrow(label,p,cls,val,sub,subw){return `<div class="mr"><span class="ml">${esc(label)}</span>${meter(label,p,cls)}<span class="mv">${val}${sub?`<small${subw?' class="w"':''}>${sub}</small>`:''}</span></div>`}
 function card(i){const m=MS[i],el=document.getElementById('c-'+i),d=m.d,name=m.name,isW=!m.local;
  el.style.setProperty('--mc',m.color);
- const dn=d&&d.host&&String(d.host).toLowerCase()!==name.toLowerCase()?`<span class="mm ell" title="${esc(d.host)}">${esc(d.host)}</span>`:'';
- const ok=d&&d.status==='ok',bt=d&&d.battery;
- const spec=d&&num(d.cores)!=null?`${esc(d.os||'')}${d.arch?' / '+esc(d.arch):''} · ${esc(num(d.pcores)!=null?d.pcores:d.cores)} cores / ${esc(d.cores)} threads`:'';
- const nc=bt&&bt.on_charger&&/not.charging/i.test(bt.status||'');
- const batPill=bt&&num(bt.percent)!=null?pill(nc||!bt.on_charger&&bt.percent<40?'warn':'neu',`${bt.on_charger?'⚡':'▮'} ${Math.round(bt.percent)}% · ${nc?'not charging':bt.on_charger?'on charger':'on battery'}`,'Battery'):'';
- const stat=ok?pill('good','● ok'):pill('crit','■ unreachable');
- const gone=isW?`<span aria-hidden="true">■</span><span>${esc(name)} unreachable — run <code class="mono">worker-ip ${esc(name)}</code> on the Mac</span>`:'<span>No data yet</span>';
- let h=`<div class="mt"><h3><span class="dot" style="background:${m.color}"></span>${esc(name)}</h3>${dn}<span class="mm">${spec}</span>${stat}${batPill}</div>`;
+ const ok=d&&d.status==='ok',bt=d&&d.battery,h=ok&&d.health?d.health:null;
+ const up=h&&num(h.uptime_s)!=null?(h.uptime_s<900?`<span class="warnt">restarted ${dur(h.uptime_s)} ago</span>`:'up '+dur(h.uptime_s)):'';
+ const spec=[d&&d.os?esc(String(d.os).replace('-',' ')):'',d&&num(d.cores)!=null?esc(d.cores)+' threads':'',up].filter(Boolean).join(' · ');
+ const batPill=ok&&bt&&num(bt.percent)!=null?pill(!bt.on_charger&&bt.percent<40?'warn':'neu',`${bt.on_charger?'⚡':'▮'} ${Math.round(bt.percent)}%${bt.on_charger?'':' on battery'}`,`Battery: ${bt.status}${bt.on_charger?', on charger':', on battery'}`):'';
+ let hd=`<div class="mt"><h3><span class="dot" style="background:${m.color}"></span>${esc(name)}</h3><span class="mm">${spec}</span>${healthPill(m)}${batPill}</div>`;
  el.classList.toggle('stale',!ok);
- if(!d||num(d.cpu_pct)==null&&num(d.ram_total_mb)==null){
-  el.innerHTML=h+`<div class="${ok?'muted':'alertbox'}" role="${ok?'status':'alert'}">${ok?'No data yet':gone}</div>`;el.classList.remove('stale');return}
+ const seen=d&&d.last_seen?' since '+esc(hm(d.last_seen)):'';
+ const gone=`<div class="alertbox" role="alert"><span aria-hidden="true">■</span><span>${esc(name)} is not answering${seen}. Is it awake and on the Wi-Fi?${isW?` To look for it on the network, run on the Mac: <code class="mono">worker-ip ${esc(name)} find</code>`:''}</span></div>`;
+ if(!d||num(d.cpu_pct)==null&&num(d.ram_total_mb)==null){el.innerHTML=hd+(ok||m.local?'<p class="muted">No data yet</p>':gone);el.classList.remove('stale');return}
  const total=num(d.ram_total_mb)||0,avail=num(d.ram_available_mb),used=avail==null?null:total-avail,usedPct=used==null||!total?num(d.ram_used_pct):100*used/total;
  const sw=num(d.swap_total_mb)||0,swu=num(d.swap_used_mb),swp=sw&&swu!=null?100*swu/sw:0;
- const load=String(d.load||'').split('/').map(v=>parseFloat(v)),l1=load[0],th=threads(d);
- const over=num(l1)!=null&&th&&l1>th,pr=pressInfo(d.mem_pressure);
+ const l1=load1(d),th=num(d.cores),lr=l1!=null&&th?l1/th:null,pr=pressInfo(d.mem_pressure);
  const cpu=num(d.cpu_pct),dp=num(d.disk_free_pct),dg=num(d.disk_free_gb),dt=num(d.disk_total_gb),dl=dp==null?'':dp<10?'crit':dp<15?'warn':'';
- const tiles=
-  tile('CPU',pc(cpu),'of all cores',lv(cpu,85,95)==='crit'?'warn':'',meter('CPU '+pc(cpu),cpu,lv(cpu,85,95)))+
-  tile('RAM used',`${gb(used)} / ${gb(total)} <small>GB</small>`,pc(usedPct)+' used',lv(usedPct,90,97)?'warn':'',meter('RAM used',usedPct,lv(usedPct,90,97)))+
-  tile('Swap',sw?`${gb(swu)} / ${gb(sw)} <small>GB</small>`:'None',sw?(swp>80?'▲ ':'')+Math.round(swp)+'% full':'No swap configured',swp>80?'warn':'',meter('Swap',swp,swp>80?'warn':''))+
-  tile('Load 1 / 5 / 15 min',load.every(num)&&load.length>=3?load.map(v=>v.toFixed(1)).join(' · '):'–',num(l1)!=null&&th?`${over?'▲ ':''}load ${l1.toFixed(1)} on ${th} threads`:'',over?'warn':'')+
-  tile('Memory pressure',pr.ic?`<span aria-hidden="true" style="color:${pr.s==='normal'?'var(--good)':pr.s==='warning'?'var(--warn)':'var(--crit)'}">${pr.ic}</span> ${esc(pr.word)}`:esc(pr.word),esc(pr.sub),pr.cls)+
-  (dp!=null?tile('Disk',`${dg==null?'–':dg} <small>GB free</small>`,`${dl?'▲ ':''}${dp}% free${dt==null?'':' of '+dt+' GB'}`,dl,meter('Disk used '+(100-dp)+'%',100-dp,dl)):tile('Disk free',esc(d.disk_free||'–'),'on the main disk'));
- const comp=total&&used!=null?`<div class="comp"><div class="hd2"><span>RAM composition</span><span>${gb(total)} GB installed</span></div>
-  <div class="stack" role="img" aria-label="RAM: ${gb(used)} GB used, ${gb(avail)} GB available"><span class="u" style="width:${Math.min(100,usedPct).toFixed(1)}%"></span></div>
-  <div class="legend"><span><span class="dot" style="background:var(--mc)"></span>Used ${gb(used)} GB</span><span><span class="dot av"></span>Available ${gb(avail)} GB</span></div>
-  ${sw?`<div class="hd2"><span>Swap</span><span>${gb(swu)} of ${gb(sw)} GB</span></div>${meter('Swap used',swp,swp>80?'warn':'',1)}`:''}</div>`:'';
- const warn=!ok?`<div class="alertbox" role="alert"><span aria-hidden="true">■</span><span>${isW?esc(name)+' unreachable — run <code class="mono">worker-ip '+esc(name)+'</code> on the Mac':esc(name)+' unreachable'}<small style="display:block;font-weight:500">Last known numbers, greyed out</small></span></div>`:'';
- el.innerHTML=h+warn+`<div class="nums"><div class="tiles">${tiles}</div>${comp}</div>`}
-function summary(){const a=S.machines.local,p=[];
- if(a&&a.status==='ok'){const sp=Math.round(num(a.swap_used_pct)||0),pr=pressInfo(a.mem_pressure);
-  if(sp>80||pr.s==='warning'||pr.s==='critical')p.push(`Mac is under memory pressure: swap ${sp}% full${pr.s&&pr.s!=='normal'?', pressure '+pr.s:''}.`);
-  else p.push(`Mac has room: ${Math.round(100-(num(a.ram_used_pct)||0))}% RAM free, ${esc(a.cores)} threads.`)}
- else p.push('Mac: no data yet.');
- for(const m of MS.filter(x=>!x.local)){const b=m.d,n=m.name;
-  if(!b||b.status!=='ok')p.push(`${n} is unreachable.`);
-  else if((num(b.cpu_pct)||0)>85)p.push(`${n} is busy: CPU ${Math.round(b.cpu_pct)}%, ${Math.round(100-(num(b.ram_used_pct)||0))}% RAM free, ${esc(b.cores)} threads.`);
-  else p.push(`${n} has room: ${Math.round(100-(num(b.ram_used_pct)||0))}% RAM free, ${esc(b.cores)} threads.`)}
- return p.join(' ')}
+ const swapBad=m.local?swp>80:swp>50,ramSub=(sw?`swap ${gb(swu)} / ${gb(sw)} GB`:'no swap')+(pr.s&&pr.s!=='normal'&&pr.s!=='unknown'?' · pressure '+esc(pr.word.toLowerCase()):'');
+ const rows=mrow('CPU',cpu,lv(cpu,85,95),pc(cpu),'of all cores')+
+  mrow('Load',lr==null?0:Math.min(100,lr*100),lr==null?'':lr>1.5?'warn':'',l1==null?'–':l1.toFixed(1),th?`on ${th} threads${lr!=null?' · '+lr.toFixed(2)+' each':''}`:'',lr!=null&&lr>1.5)+
+  mrow('RAM',usedPct,lv(usedPct,90,97),`${gb(used)} / ${gb(total)} GB`,ramSub,swapBad||pr.cls)+
+  (dp!=null?mrow('Disk',100-dp,dl,`${dg==null?'–':dg} GB free`,`${dp}% free${dt==null?'':' of '+dt+' GB'}`,!!dl):mrow('Disk',0,'',esc(d.disk_free||'–'),'free'));
+ let foot='';
+ if(isW&&ok){if(!h)foot='<span class="muted" style="font-size:12px">Health check runs once a minute…</span>';
+  else{const c=[];
+   c.push(num(h.jobs)!=null?pill(h.jobs?'acc':'neu',plural(h.jobs,'job')+' running','rrun jobs running on this worker, from every Mac'):pill('neu','jobs ?','Could not count jobs'));
+   c.push(num(h.containers)!=null?pill('neu',plural(h.containers,'container')+' up','Docker containers running'):pill('neu','containers ?','Could not ask Docker'));
+   c.push(h.cleanup==='active'?pill('good','✓ hourly cleanup','mlw-maintain.timer is active'):h.cleanup==='unknown'?pill('neu','cleanup ?','Could not check mlw-maintain.timer'):pill('warn','▲ no auto cleanup','mlw-maintain.timer is '+(h.cleanup==='missing'?'not installed':'off')+': re-run worker setup'));
+   c.push(h.io_errors==null?pill('neu','disk errors ?','Could not read the kernel log'):h.io_errors?pill('crit','■ '+plural(h.io_errors,'disk error'),'Kernel I/O errors since the last restart'):pill('good','✓ no disk errors','No kernel I/O errors since the last restart'));
+   const age=ts(h.checked_at)==null?null:(Date.now()-ts(h.checked_at))/1000;
+   if(age!=null&&age>180)c.push(pill('warn','▲ checked '+dur(age)+' ago','The last health check failed; these are the last good numbers'));
+   foot=c.join('')}}
+ el.innerHTML=hd+(ok||m.local?'':gone)+`<div class="nums mrows">${rows}</div>`+(foot?`<div class="mfoot">${foot}</div>`:'')}
+function fleetStrip(){const f=S.machines.fleet;if(!f)return '';const ld=f.threads?f.load1/f.threads:null;
+ return tile('Workers online',`${f.online} <small>of ${f.total}</small>`,`${f.threads} threads · load ${ld==null?'–':ld.toFixed(2)} each`,f.online<f.total?'crit':'')+
+  tile('Free RAM, all workers',`${gb(f.ram_free_mb)} <small>of ${gb(f.ram_total_mb)} GB</small>`,f.ram_free_max_on?`most on one: ${gb(f.ram_free_max_mb)} GB on ${esc(f.ram_free_max_on)}`:'')+
+  tile('Free disk, all workers',`${esc(f.disk_free_gb)} <small>of ${esc(f.disk_total_gb)} GB</small>`,f.disk_low_on?`lowest: ${esc(f.disk_low_on)}, ${esc(f.disk_low_pct)}% free`:'',f.disk_low_pct!=null&&f.disk_low_pct<15?'warn':'')+
+  tile('Running now',f.jobs==null?'–':`${esc(f.jobs)} <small>${f.jobs===1?'job':'jobs'}</small>`,(f.containers==null?'':`${esc(f.containers)} containers`)+(f.jobs!=null&&f.counted<f.online?` · counted on ${esc(f.counted)} of ${esc(f.online)}`:''))+
+  tile('Next job goes to',f.next?esc(f.next):'–',f.next?'least busy, as rrun --on auto picks':'no worker has room')}
+function gapOf(a){if(a.length<3)return 30000;const d=[];for(let i=1;i<a.length;i++)d.push(a[i].t-a[i-1].t);d.sort((x,y)=>x-y);return Math.max(30000,3*d[d.length>>1])}
 function chart(id,field){const svg=document.getElementById(id),W=Math.floor(svg.getBoundingClientRect().width);if(W<120)return;
+ const GP=RD.map(gapOf);
  svg.setAttribute('viewBox',`0 0 ${W} ${CH}`);
  const all=[].concat(...RD).map(p=>p.t);
  if(!all.length){svg.innerHTML=`<text class="ax" x="${W/2}" y="${CH/2}" text-anchor="middle">Collecting samples...</text>`;return}
@@ -487,12 +521,12 @@ function chart(id,field){const svg=document.getElementById(id),W=Math.floor(svg.
  const labels=[];
  MS.forEach((m,k)=>{const runs=[];let cur=null,pt=null;
   for(const p of RD[k]){if(p.t<t0)continue;const v=num(p.d&&p.d[field]);
-   if(v==null||(pt!=null&&p.t-pt>GAP)){cur=null}
+   if(v==null||(pt!=null&&p.t-pt>GP[k])){cur=null}
    if(v!=null){if(!cur){cur=[];runs.push(cur)}cur.push([x(p.t),y(Math.max(0,Math.min(100,v)))])}
    pt=p.t}
   for(const r of runs){if(r.length>1)g+=`<path class="ln" d="${r.map((q,i)=>(i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)).join('')}" stroke="${m.color}"/>`;
    else g+=`<circle cx="${r[0][0].toFixed(1)}" cy="${r[0][1].toFixed(1)}" r="2" fill="${m.color}"/>`}
-  const s=last(k),v=s&&num(s.d&&s.d[field]);if(v!=null&&s.t>=t1-GAP)labels.push({k,v,yy:y(Math.max(0,Math.min(100,v))),py:x(s.t)})});
+  const s=last(k),v=s&&num(s.d&&s.d[field]);if(v!=null&&s.t>=t1-GP[k])labels.push({k,v,yy:y(Math.max(0,Math.min(100,v))),py:x(s.t)})});
  labels.sort((a,b)=>a.yy-b.yy);const ly=labels.map(l=>l.yy);
  for(let i=1;i<ly.length;i++)ly[i]=Math.max(ly[i],ly[i-1]+14);
  for(let i=ly.length-1;i>=0;i--)ly[i]=Math.min(ly[i],i===ly.length-1?CH-CB:ly[i+1]-14);
@@ -503,7 +537,7 @@ function chart(id,field){const svg=document.getElementById(id),W=Math.floor(svg.
  function show(cx,cy){const r=svg.getBoundingClientRect(),sx=Math.max(CL,Math.min(W-CR,cx-r.left)),t=t0+(sx-CL)/PW*(t1-t0);let rows='';
   hg.style.display='';const xl=document.getElementById(id+'-x');xl.setAttribute('x1',sx);xl.setAttribute('x2',sx);
   MS.forEach((m,i)=>{let best=null;for(const p of RD[i])if(!best||Math.abs(p.t-t)<Math.abs(best.t-t))best=p;
-   const v=best&&Math.abs(best.t-t)<=GAP?num(best.d&&best.d[field]):null,mk=document.getElementById(`${id}-m${i}`);
+   const v=best&&Math.abs(best.t-t)<=GP[i]?num(best.d&&best.d[field]):null,mk=document.getElementById(`${id}-m${i}`);
    if(v==null)mk.style.display='none';else{mk.style.display='';mk.setAttribute('cx',x(best.t));mk.setAttribute('cy',y(Math.max(0,Math.min(100,v))))}
    rows+=`<div><span class="dot" style="background:${m.color}"></span> ${esc(m.name)}: <b style="display:inline;color:var(--ink)">${v==null?'no data':Math.round(v)+'%'}</b></div>`});
   tip.innerHTML=`<b>${esc(new Date(t).toLocaleTimeString([],{hour12:false}))}</b>`+rows;tip.style.display='block';
@@ -516,14 +550,17 @@ function legend(id){document.getElementById(id).innerHTML=MS.map(m=>`<span><span
 function table(){
  const rows=[['Status',m=>m.status],['Host',m=>m.host],['OS',m=>m.os],['Cores / threads',m=>num(m.cores)!=null?m.pcores+' / '+m.cores:null],['CPU %',m=>num(m.cpu_pct)!=null?m.cpu_pct:null],['Load 1/5/15',m=>m.load],
   ['RAM total (GB)',m=>gb(m.ram_total_mb)],['RAM available (GB)',m=>gb(m.ram_available_mb)],['RAM used %',m=>m.ram_used_pct],['Swap used / total (GB)',m=>num(m.swap_total_mb)!=null?gb(m.swap_used_mb)+' / '+gb(m.swap_total_mb):null],
-  ['Memory pressure',m=>m.mem_pressure],['Disk free',m=>m.disk_free],['Disk free %',m=>num(m.disk_free_pct)!=null?m.disk_free_pct+'%':null],['Battery',m=>m.battery?Math.round(m.battery.percent)+'% '+(m.battery.on_charger?'on charger':'on battery'):null]];
+  ['Memory pressure',m=>m.mem_pressure],['Disk free',m=>m.disk_free],['Disk free %',m=>num(m.disk_free_pct)!=null?m.disk_free_pct+'%':null],['Battery',m=>m.battery?Math.round(m.battery.percent)+'% '+(m.battery.on_charger?'on charger':'on battery'):null],
+  ['Up for',m=>m.health&&num(m.health.uptime_s)!=null?dur(m.health.uptime_s):null],['rrun jobs running',m=>m.health?m.health.jobs:null],
+  ['Containers running',m=>m.health?m.health.containers:null],['Hourly cleanup',m=>m.health?m.health.cleanup:null],
+  ['Disk errors since restart',m=>m.health?m.health.io_errors:null]];
  let h='<table><caption class="muted" style="text-align:left;font-size:12px;padding-bottom:6px">Latest sample, every machine</caption><thead><tr><th scope="col">Measure</th>'+MS.map(m=>`<th scope="col">${esc(m.name)}</th>`).join('')+'</tr></thead><tbody>';
  const f=(m,fn)=>{const v=fn(m);return v==null||v===''||v==='–'?'–':esc(v)};
  for(const [n,fn] of rows)h+=`<tr><th scope="row">${esc(n)}</th>${MS.map(m=>`<td>${f(m.d||{},fn)}</td>`).join('')}</tr>`;document.getElementById('tbl').innerHTML=h+'</tbody></table>'}
 function renderRes(){MS=mlist();RD=MS.map(m=>(m.hist||[]).map(p=>({t:p.t,d:{cpu_pct:p.cpu_pct,ram_used_pct:p.ram_used_pct}})));
  const box=document.getElementById('machines'),key=MS.map(m=>m.name).join('|');
  if(box.dataset.k!==key){box.dataset.k=key;box.innerHTML=MS.map((m,i)=>`<section class="card mc" id="c-${i}" aria-label="${esc(m.name)}"></section>`).join('')}
- document.getElementById('rsum').textContent=summary();
+ document.getElementById('fleet').innerHTML=fleetStrip();
  document.getElementById('rpills').innerHTML=alertPills();
  MS.forEach((m,i)=>card(i));legend('lg-cpu');legend('lg-ram');chart('cpu','cpu_pct');chart('ram','ram_used_pct');table()}
 /* ---- tabs, polling ---- */

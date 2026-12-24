@@ -63,6 +63,7 @@ class App(object):
             t = threading.Thread(target=self._machines_loop, name="machines", daemon=True)
             self.threads.append(t)
             t.start()
+            self._every("health", 60, self._health_once, lambda: None)
         for p in self.state.projects:
             if p.error:
                 continue
@@ -85,6 +86,9 @@ class App(object):
             except Exception as e:  # keep the dashboard alive whatever one round does
                 log("poll error in machines: %s" % e.__class__.__name__)
                 self.stop.wait(2)
+
+    def _health_once(self):
+        self.state.set_health(machines.poll_health(self.hosts), int(time.time() * 1000))
 
     def _start_project(self, p):
         st = self.state

@@ -54,6 +54,7 @@ class State(object):
         self.names = list(workers or [host])
         self.wk = {n: deque(maxlen=machines.KEEP) for n in self.names}
         self.bat = {n: None for n in self.names}
+        self.health = {n: None for n in self.names}  # slower facts, about once a minute (machines.poll_health)
         self.jobs_text = ""
         self.jobs_at = None
         self.blocks = {p.id: {} for p in projects}
@@ -152,6 +153,13 @@ class State(object):
                 self.wk[name].append({"t": t_ms, "d": d})
                 self.bat[name] = battery if d else None
             self._refresh_alerts(t_ms / 1000.0)
+
+    def set_health(self, results, t_ms):
+        """results = {worker name: health dict or None}; a worker that could not be asked keeps no health."""
+        with self.lock:
+            for name, h in results.items():
+                if name in self.wk and h:  # a failed check keeps the last good one (its checked_at shows its age)
+                    self.health[name] = dict(h, checked_at=t_ms)
 
     def set_jobs_text(self, text, t_ms):
         with self.lock:
@@ -287,12 +295,21 @@ class State(object):
             if pct is not None and pct < 15:
                 out.append(("%s-disk" % lb, "critical" if pct < 10 else "warning",
                             "%s disk %d%% free: run rrun prune --on %s" % (lb, pct, lb)))
+            h = self.health.get(name) or {}
+            if h.get("io_errors"):
+                out.append(("%s-disk-errors" % lb, "critical",
+                            "%s: the kernel logged %d disk I/O errors since its last restart: check its disk." % (lb, h["io_errors"])))
+            if h.get("root_ro"):
+                out.append(("%s-read-only" % lb, "critical", "%s: its main disk is read-only (disk error): check its disk." % lb))
             b = self.bat[name]
             if not b:
                 continue
             if not b.get("on_charger") and b["percent"] < th["worker_battery_pct"] and b["status"].lower() != "charging":
                 out.append(("%s-battery" % lb, "warning", "%s on battery at %d%% and discharging: plug it in." % (lb, b["percent"])))
-            if b.get("on_charger") and b["status"].lower().replace(" ", "_") == "not_charging":
+            # many laptops hold the battery at a charge limit and then report "Not charging": only alert well below it,
+            # and only once the health check has told us whether the laptop has such a limit
+            cut = h["charge_limit"] - 5 if h.get("charge_limit") else 80
+            if h and b.get("on_charger") and b["status"].lower().replace(" ", "_") == "not_charging" and b["percent"] < cut:
                 out.append(("%s-not-charging" % lb, "warning", "%s is plugged in but not charging: check the charger" % lb))
         last = next((s["d"] for s in reversed(self.local) if s["d"]), None)
         if last:
@@ -359,6 +376,10 @@ class State(object):
         else:
             v = {"status": "unreachable", "host": lb if self.private or not wk_any else wk_any.get("host", name),
                  "battery": None}
+            seen = next((s["t"] for s in reversed(dq) if s["d"]), None)
+            v["last_seen"] = iso(seen / 1000.0) if seen else None
+        h = self.health.get(name)
+        v["health"] = dict(h, checked_at=iso(h["checked_at"] / 1000.0)) if h and wk else None
         v["name"] = lb
         return v
 
@@ -371,7 +392,7 @@ class State(object):
         workers = [self._worker_view(n) for n in self.names]
         per = {self.label(n): series(self.wk[n]) for n in self.names}
         hist = {"local": series(self.local), "worker": per[workers[0]["name"]], "workers": per}
-        return {"local": local, "worker": workers[0], "workers": workers, "history": hist}
+        return {"local": local, "worker": workers[0], "workers": workers, "history": hist, "fleet": machines.fleet(workers)}
 
     def _alert_list(self, pid, now):
         out = []

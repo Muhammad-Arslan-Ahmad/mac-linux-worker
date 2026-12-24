@@ -16,6 +16,12 @@ The worker setup script's SHA-256 for each release is in the release notes and i
   - `wtunnel` `TUNNELS="worker:8081 worker2:54321=55321"` sets ports per worker (the old `PORTS` still works).
   - `worker-ip NAME` finds one worker again after an IP change.
   - The command centre shows a card and a chart line per worker, and alerts for low disk and "plugged in but not charging".
+- **Command centre: fleet view and worker health.**
+  - The Resources tab opens with a fleet strip (workers online, free RAM and disk over all workers, jobs and containers running, where the next `--on auto` job goes) and shows one compact card per machine with a health pill and CPU, load, RAM and disk bars.
+  - A once-a-minute health check per worker (one ssh call, outside `wprobe`, so `rstat` stays fast): uptime, rrun jobs running, containers up, whether the hourly cleanup timer is installed, kernel disk I/O errors since the restart, and a read-only root disk. New alerts: `<name>-disk-errors`, `<name>-read-only`.
+  - "Plugged in but not charging" fires only well below the battery's charge limit (or below 80% when the limit is unknown), so a laptop holding its charge at a limit no longer raises a false alert.
+  - The Command centre tab's Resources card shows one row per machine plus a fleet line; the header shows alerts and one "n/n workers up" pill instead of one pill per worker.
+  - Chart lines no longer break into dots when a busy worker answers slowly.
 - **Worker addresses.** One worker can have several addresses (DHCP, Wi-Fi roaming, a private-network `100.x` address).
   - `worker-ip NAME manage` puts one managed `ProxyCommand worker-connect %n %p` in the entry; `worker-connect` tries the worker's address list in order and moves the one that answers to the front.
   - `worker-ip NAME refresh` merges the worker's current addresses into the list; `rrun` and `rstat` do it in the background after a good connect (every 10 minutes at most). `worker-ip NAME set IP` and `show` work on the list.
