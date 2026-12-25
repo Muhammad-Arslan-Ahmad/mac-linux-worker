@@ -530,5 +530,7 @@ case "$cmd" in
     exit "$bad"
     ;;
   *)
-    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
+    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' >&2
+    exit 2
+    ;;
 esac
